@@ -145,8 +145,7 @@ class SupabaseCloudSyncRemote implements CloudSyncRemote {
     try {
       const pageSize = 1000;
       final userCol = table == 'user_profiles' ? 'id' : 'user_id';
-      final allRows = <Map<String, dynamic>>[];
-      final seenIds = <String>{};
+      final rowsById = <String, Map<String, dynamic>>{};
       var lastUpdatedAt = sinceUpdatedAtMs;
       String? lastId;
 
@@ -167,8 +166,9 @@ class SupabaseCloudSyncRemote implements CloudSyncRemote {
         if (batch.isEmpty) break;
         for (final row in batch) {
           final id = row['id'] as String?;
-          if (id != null && seenIds.add(id)) {
-            allRows.add(row);
+          if (id != null) {
+            rowsById.remove(id);
+            rowsById[id] = row;
           }
         }
         final tail = batch.last;
@@ -177,7 +177,7 @@ class SupabaseCloudSyncRemote implements CloudSyncRemote {
         if (batch.length < pageSize || lastId == null) break;
       }
 
-      return allRows;
+      return rowsById.values.toList();
     } on PostgrestException catch (e) {
       throw CloudSyncException('Sync pull failed on $table: ${e.message}');
     }
