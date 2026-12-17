@@ -1,0 +1,18 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Wain (with Supabase Sync)",
+      "request": "launch",
+      "type": "dart",
+      "toolArgs": [
+        "--dart-define-from-file=.env.json"
+      ]
+    },
+    {
+      "name": "Wain (Offline-Only)",
+      "request": "launch",
+      "type": "dart"
+    }
+  ]
+}
