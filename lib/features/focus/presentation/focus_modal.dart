@@ -244,7 +244,9 @@ class _FocusModeDialogState extends ConsumerState<_FocusModeDialog> {
                 ),
                 const SizedBox(height: WainSpacing.sm),
                 DropdownButtonFormField<String?>(
-                  initialValue: _selectedTaskId,
+                  initialValue: openTasks.any((t) => t.id == _selectedTaskId)
+                      ? _selectedTaskId
+                      : null,
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Link to Task (optional)',

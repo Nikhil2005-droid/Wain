@@ -111,17 +111,33 @@ class FocusRepository {
     if (session.status != 'running') return;
     final now = (atUtc ?? DateTime.now().toUtc()).millisecondsSinceEpoch;
 
-    await (_db.update(
-      _db.focusSessions,
-    )..where((t) => t.id.equals(session.id))).write(
-      FocusSessionsCompanion(
-        status: const Value('paused'),
-        pausedAt: Value(now),
-        updatedAt: Value(now),
-        version: Value(session.version + 1),
-        syncState: Value(SyncFields.upsertState(accountMode)),
-      ),
-    );
+    await _db.transaction(() async {
+      final current =
+          await (_db.select(_db.focusSessions)..where(
+                (t) =>
+                    t.id.equals(session.id) &
+                    t.status.equals('running') &
+                    t.deletedAt.isNull(),
+              ))
+              .getSingleOrNull();
+      if (current == null) return;
+
+      await (_db.update(_db.focusSessions)..where(
+            (t) =>
+                t.id.equals(session.id) &
+                t.status.equals('running') &
+                t.deletedAt.isNull(),
+          ))
+          .write(
+            FocusSessionsCompanion(
+              status: const Value('paused'),
+              pausedAt: Value(now),
+              updatedAt: Value(now),
+              version: Value(current.version + 1),
+              syncState: Value(SyncFields.upsertState(accountMode)),
+            ),
+          );
+    });
   }
 
   Future<void> resumeSession({
@@ -131,22 +147,39 @@ class FocusRepository {
   }) async {
     if (session.status != 'paused') return;
     final now = (atUtc ?? DateTime.now().toUtc()).millisecondsSinceEpoch;
-    final extraPaused = session.pausedAt != null
-        ? ((now - session.pausedAt!) ~/ 1000).clamp(0, 8640000)
-        : 0;
 
-    await (_db.update(
-      _db.focusSessions,
-    )..where((t) => t.id.equals(session.id))).write(
-      FocusSessionsCompanion(
-        status: const Value('running'),
-        pausedAt: const Value(null),
-        pausedSeconds: Value(session.pausedSeconds + extraPaused),
-        updatedAt: Value(now),
-        version: Value(session.version + 1),
-        syncState: Value(SyncFields.upsertState(accountMode)),
-      ),
-    );
+    await _db.transaction(() async {
+      final current =
+          await (_db.select(_db.focusSessions)..where(
+                (t) =>
+                    t.id.equals(session.id) &
+                    t.status.equals('paused') &
+                    t.deletedAt.isNull(),
+              ))
+              .getSingleOrNull();
+      if (current == null) return;
+
+      final extraPaused = current.pausedAt != null
+          ? ((now - current.pausedAt!) ~/ 1000).clamp(0, 8640000)
+          : 0;
+
+      await (_db.update(_db.focusSessions)..where(
+            (t) =>
+                t.id.equals(session.id) &
+                t.status.equals('paused') &
+                t.deletedAt.isNull(),
+          ))
+          .write(
+            FocusSessionsCompanion(
+              status: const Value('running'),
+              pausedAt: const Value(null),
+              pausedSeconds: Value(current.pausedSeconds + extraPaused),
+              updatedAt: Value(now),
+              version: Value(current.version + 1),
+              syncState: Value(SyncFields.upsertState(accountMode)),
+            ),
+          );
+    });
   }
 
   Future<void> completeSession({
@@ -156,39 +189,57 @@ class FocusRepository {
     DateTime? atUtc,
   }) async {
     final now = (atUtc ?? DateTime.now().toUtc()).millisecondsSinceEpoch;
-    final extraPaused = (session.status == 'paused' && session.pausedAt != null)
-        ? ((now - session.pausedAt!) ~/ 1000).clamp(0, 8640000)
-        : 0;
 
     await _db.transaction(() async {
-      await (_db.update(
-        _db.focusSessions,
-      )..where((t) => t.id.equals(session.id))).write(
-        FocusSessionsCompanion(
-          status: const Value('completed'),
-          pausedAt: const Value(null),
-          endedAt: Value(now),
-          pausedSeconds: Value(session.pausedSeconds + extraPaused),
-          notes: notes != null
-              ? Value(_cleanOptional(notes))
-              : const Value.absent(),
-          updatedAt: Value(now),
-          version: Value(session.version + 1),
-          syncState: Value(SyncFields.upsertState(accountMode)),
-        ),
-      );
+      final current =
+          await (_db.select(_db.focusSessions)..where(
+                (t) =>
+                    t.id.equals(session.id) &
+                    (t.status.equals('running') | t.status.equals('paused')) &
+                    t.deletedAt.isNull(),
+              ))
+              .getSingleOrNull();
+      if (current == null) return;
+
+      final extraPaused =
+          (current.status == 'paused' && current.pausedAt != null)
+          ? ((now - current.pausedAt!) ~/ 1000).clamp(0, 8640000)
+          : 0;
+
+      final updatedRows =
+          await (_db.update(_db.focusSessions)..where(
+                (t) =>
+                    t.id.equals(session.id) &
+                    (t.status.equals('running') | t.status.equals('paused')) &
+                    t.deletedAt.isNull(),
+              ))
+              .write(
+                FocusSessionsCompanion(
+                  status: const Value('completed'),
+                  pausedAt: const Value(null),
+                  endedAt: Value(now),
+                  pausedSeconds: Value(current.pausedSeconds + extraPaused),
+                  notes: notes != null
+                      ? Value(_cleanOptional(notes))
+                      : const Value.absent(),
+                  updatedAt: Value(now),
+                  version: Value(current.version + 1),
+                  syncState: Value(SyncFields.upsertState(accountMode)),
+                ),
+              );
+      if (updatedRows == 0) return;
 
       // Update actual duration bounds on linked ScheduledActivity if present.
-      if (session.activityId != null) {
+      if (current.activityId != null) {
         final activity = await (_db.select(
           _db.scheduledActivities,
-        )..where((t) => t.id.equals(session.activityId!))).getSingleOrNull();
+        )..where((t) => t.id.equals(current.activityId!))).getSingleOrNull();
         if (activity != null) {
           await (_db.update(
             _db.scheduledActivities,
           )..where((t) => t.id.equals(activity.id))).write(
             ScheduledActivitiesCompanion(
-              actualStart: Value(activity.actualStart ?? session.startedAt),
+              actualStart: Value(activity.actualStart ?? current.startedAt),
               actualEnd: Value(now),
               updatedAt: Value(now),
               version: Value(activity.version + 1),
@@ -205,18 +256,34 @@ class FocusRepository {
     required String accountMode,
   }) async {
     final now = SyncFields.nowUtcMs();
-    await (_db.update(
-      _db.focusSessions,
-    )..where((t) => t.id.equals(session.id))).write(
-      FocusSessionsCompanion(
-        status: const Value('discarded'),
-        pausedAt: const Value(null),
-        endedAt: Value(now),
-        updatedAt: Value(now),
-        version: Value(session.version + 1),
-        syncState: Value(SyncFields.upsertState(accountMode)),
-      ),
-    );
+    await _db.transaction(() async {
+      final current =
+          await (_db.select(_db.focusSessions)..where(
+                (t) =>
+                    t.id.equals(session.id) &
+                    (t.status.equals('running') | t.status.equals('paused')) &
+                    t.deletedAt.isNull(),
+              ))
+              .getSingleOrNull();
+      if (current == null) return;
+
+      await (_db.update(_db.focusSessions)..where(
+            (t) =>
+                t.id.equals(session.id) &
+                (t.status.equals('running') | t.status.equals('paused')) &
+                t.deletedAt.isNull(),
+          ))
+          .write(
+            FocusSessionsCompanion(
+              status: const Value('discarded'),
+              pausedAt: const Value(null),
+              endedAt: Value(now),
+              updatedAt: Value(now),
+              version: Value(current.version + 1),
+              syncState: Value(SyncFields.upsertState(accountMode)),
+            ),
+          );
+    });
   }
 
   Future<FocusSession> createManualSession({

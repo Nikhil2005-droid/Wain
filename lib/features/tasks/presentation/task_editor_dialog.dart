@@ -169,7 +169,9 @@ class _TaskEditorDialogState extends ConsumerState<_TaskEditorDialog> {
               ),
               const SizedBox(height: WainSpacing.sm),
               DropdownButtonFormField<String?>(
-                initialValue: _selectedProjectId,
+                initialValue: projects.any((p) => p.id == _selectedProjectId)
+                    ? _selectedProjectId
+                    : null,
                 decoration: const InputDecoration(labelText: 'Project'),
                 items: [
                   const DropdownMenuItem<String?>(

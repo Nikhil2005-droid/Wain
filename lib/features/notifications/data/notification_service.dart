@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -33,6 +34,12 @@ class LocalNotificationAdapter implements NotificationPlatformAdapter {
     if (_initialized) return true;
     try {
       tz_data.initializeTimeZones();
+      try {
+        final localTz = await FlutterTimezone.getLocalTimezone();
+        tz.setLocalLocation(tz.getLocation(localTz.identifier));
+      } catch (_) {
+        // Keep default timezone location if platform channel is unavailable.
+      }
       const settings = InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
         iOS: DarwinInitializationSettings(
@@ -103,7 +110,7 @@ class LocalNotificationAdapter implements NotificationPlatformAdapter {
     if (!ready) return;
 
     try {
-      final tzTime = tz.TZDateTime.from(fireAtLocal.toUtc(), tz.UTC);
+      final tzTime = tz.TZDateTime.from(fireAtLocal, tz.local);
       const details = NotificationDetails(
         android: AndroidNotificationDetails(
           'wain_reminders',
@@ -131,7 +138,8 @@ class LocalNotificationAdapter implements NotificationPlatformAdapter {
 
   @override
   Future<void> cancel(int id) async {
-    if (!_initialized) return;
+    final ready = await initialize();
+    if (!ready) return;
     try {
       await _plugin.cancel(id: id);
     } catch (_) {}

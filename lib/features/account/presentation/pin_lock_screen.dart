@@ -37,15 +37,28 @@ class _PinLockScreenState extends ConsumerState<PinLockScreen> {
       _errorText = null;
     });
 
-    final ok = await ref
-        .read(accountControllerProvider.notifier)
-        .unlockWithPin(pin);
-    if (mounted && !ok) {
-      setState(() {
-        _checking = false;
-        _errorText = 'Incorrect PIN. Please try again.';
-        _pinController.clear();
-      });
+    try {
+      final ok = await ref
+          .read(accountControllerProvider.notifier)
+          .unlockWithPin(pin);
+      if (mounted && !ok) {
+        setState(() {
+          _checking = false;
+          _errorText = 'Incorrect PIN. Please try again.';
+          _pinController.clear();
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _checking = false;
+          _errorText = 'Unable to verify PIN right now. Please try again.';
+        });
+      }
+    } finally {
+      if (mounted && _checking) {
+        setState(() => _checking = false);
+      }
     }
   }
 

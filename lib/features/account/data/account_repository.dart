@@ -186,48 +186,50 @@ class AccountRepository {
     int? quietHoursEnd,
     bool clearQuietHours = false,
   }) async {
-    final existing =
-        await (_db.select(_db.userPreferences)
-              ..where((t) => t.userId.equals(userId) & t.deletedAt.isNull()))
-            .getSingle();
+    await _db.transaction(() async {
+      final existing =
+          await (_db.select(_db.userPreferences)
+                ..where((t) => t.userId.equals(userId) & t.deletedAt.isNull()))
+              .getSingle();
 
-    final profile = await (_db.select(
-      _db.userProfiles,
-    )..where((t) => t.id.equals(userId))).getSingle();
+      final profile = await (_db.select(
+        _db.userProfiles,
+      )..where((t) => t.id.equals(userId))).getSingle();
 
-    final now = _nowUtcMs();
-    final nextSync = profile.accountMode == 'cloudLinked'
-        ? 'pendingUpsert'
-        : 'localOnly';
+      final now = _nowUtcMs();
+      final nextSync = profile.accountMode == 'cloudLinked'
+          ? 'pendingUpsert'
+          : 'localOnly';
 
-    await (_db.update(
-      _db.userPreferences,
-    )..where((t) => t.id.equals(existing.id))).write(
-      UserPreferencesCompanion(
-        themeMode: themeMode != null
-            ? Value(themeModeToStorage(themeMode))
-            : const Value.absent(),
-        use24hClock: use24hClock != null
-            ? Value(use24hClock)
-            : const Value.absent(),
-        weekStartDay: weekStartDay != null
-            ? Value(weekStartDay)
-            : const Value.absent(),
-        quietHoursStart: clearQuietHours
-            ? const Value(null)
-            : (quietHoursStart != null
-                  ? Value(quietHoursStart)
-                  : const Value.absent()),
-        quietHoursEnd: clearQuietHours
-            ? const Value(null)
-            : (quietHoursEnd != null
-                  ? Value(quietHoursEnd)
-                  : const Value.absent()),
-        updatedAt: Value(now),
-        version: Value(existing.version + 1),
-        syncState: Value(nextSync),
-      ),
-    );
+      await (_db.update(
+        _db.userPreferences,
+      )..where((t) => t.id.equals(existing.id))).write(
+        UserPreferencesCompanion(
+          themeMode: themeMode != null
+              ? Value(themeModeToStorage(themeMode))
+              : const Value.absent(),
+          use24hClock: use24hClock != null
+              ? Value(use24hClock)
+              : const Value.absent(),
+          weekStartDay: weekStartDay != null
+              ? Value(weekStartDay)
+              : const Value.absent(),
+          quietHoursStart: clearQuietHours
+              ? const Value(null)
+              : (quietHoursStart != null
+                    ? Value(quietHoursStart)
+                    : const Value.absent()),
+          quietHoursEnd: clearQuietHours
+              ? const Value(null)
+              : (quietHoursEnd != null
+                    ? Value(quietHoursEnd)
+                    : const Value.absent()),
+          updatedAt: Value(now),
+          version: Value(existing.version + 1),
+          syncState: Value(nextSync),
+        ),
+      );
+    });
 
     final updated = await loadActiveAccount();
     if (updated == null) {
@@ -250,8 +252,12 @@ class AccountRepository {
   }
 
   Future<ActiveAccountData> disablePinLock({required String userId}) async {
-    await _pinService.clearPin(userId);
     await _setPinEnabledColumn(userId: userId, enabled: false);
+    try {
+      await _pinService.clearPin(userId);
+    } catch (_) {
+      // Flag is already disabled so startup won't lock; digest cleanup can retry later.
+    }
     final updated = await loadActiveAccount();
     if (updated == null) {
       throw StateError('Account could not be reloaded after disabling PIN.');
@@ -267,20 +273,22 @@ class AccountRepository {
     required String userId,
     required bool enabled,
   }) async {
-    final existing = await (_db.select(
-      _db.userProfiles,
-    )..where((t) => t.id.equals(userId))).getSingle();
-    final now = _nowUtcMs();
+    await _db.transaction(() async {
+      final existing = await (_db.select(
+        _db.userProfiles,
+      )..where((t) => t.id.equals(userId))).getSingle();
+      final now = _nowUtcMs();
 
-    await (_db.update(
-      _db.userProfiles,
-    )..where((t) => t.id.equals(userId))).write(
-      UserProfilesCompanion(
-        pinEnabled: Value(enabled),
-        updatedAt: Value(now),
-        version: Value(existing.version + 1),
-      ),
-    );
+      await (_db.update(
+        _db.userProfiles,
+      )..where((t) => t.id.equals(userId))).write(
+        UserProfilesCompanion(
+          pinEnabled: Value(enabled),
+          updatedAt: Value(now),
+          version: Value(existing.version + 1),
+        ),
+      );
+    });
   }
 
   String? _normalizeOptionalEmail(String? email) {

@@ -78,4 +78,60 @@ void main() {
       expect(await repo.watchReminders('u1').first, isEmpty);
     },
   );
+
+  test(
+    'RemindersRepository persists quiet-hours adjustment on re-enable and reschedule',
+    () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final adapter = InMemoryNotificationAdapter();
+      final repo = RemindersRepository(
+        database: db,
+        notificationService: NotificationService(adapter),
+      );
+
+      var reminder = await repo.createReminder(
+        userId: 'u1',
+        accountMode: 'offlineOnly',
+        title: 'Morning check',
+        targetType: 'task',
+        remindAtLocal: DateTime(2026, 12, 17, 23, 0),
+      );
+
+      await repo.toggleReminder(reminder: reminder, accountMode: 'offlineOnly');
+      reminder = (await repo.watchReminders('u1').first).single;
+      expect(reminder.isEnabled, isFalse);
+
+      await repo.toggleReminder(
+        reminder: reminder,
+        accountMode: 'offlineOnly',
+        quietHoursStart: 22 * 60,
+        quietHoursEnd: 7 * 60,
+      );
+      reminder = (await repo.watchReminders('u1').first).single;
+      expect(reminder.isEnabled, isTrue);
+      expect(
+        DateTime.fromMillisecondsSinceEpoch(
+          reminder.remindAt,
+          isUtc: true,
+        ).toLocal(),
+        DateTime(2026, 12, 18, 7, 0),
+      );
+
+      await repo.rescheduleAllEnabled(
+        userId: 'u1',
+        accountMode: 'offlineOnly',
+        quietHoursStart: 6 * 60,
+        quietHoursEnd: 9 * 60,
+      );
+      reminder = (await repo.watchReminders('u1').first).single;
+      expect(
+        DateTime.fromMillisecondsSinceEpoch(
+          reminder.remindAt,
+          isUtc: true,
+        ).toLocal(),
+        DateTime(2026, 12, 18, 9, 0),
+      );
+    },
+  );
 }

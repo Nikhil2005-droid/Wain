@@ -279,13 +279,11 @@ class _HabitCard extends ConsumerWidget {
                       ? null
                       : () => ref
                             .read(habitsRepositoryProvider)
-                            .upsertCheckIn(
+                            .incrementCheckIn(
                               userId: userId,
                               accountMode: accountMode,
                               habitId: habit.id,
                               dateLocal: today,
-                              value: todayValue + 1,
-                              status: 'completed',
                             ),
                   child: const Text('+1'),
                 ),

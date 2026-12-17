@@ -3,6 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wain/data/local/app_database.dart';
+import 'package:wain/data/local/sync_fields.dart';
 import 'package:wain/data/remote/cloud_sync_remote.dart';
 import 'package:wain/features/account/data/account_repository.dart';
 import 'package:wain/features/account/data/pin_service.dart';
@@ -163,6 +164,70 @@ void main() {
       final reloadedProfile = await accountRepo1.loadActiveAccount();
       expect(reloadedProfile?.profile.accountMode, 'offlineOnly');
       expect((await tasksRepo1.watchTasks(cloudUser.id).first).length, 2);
+    },
+  );
+
+  test(
+    'SyncEngine pulls newer remote change before pushing stale pending local edit',
+    () async {
+      final remote = InMemoryCloudSyncRemote();
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final accountRepo = AccountRepository(
+        database: db,
+        pinService: PinService(InMemorySecretStore()),
+      );
+      final tasksRepo = TasksRepository(database: db);
+      final sync = SyncEngine(database: db, remote: remote);
+
+      final account = await accountRepo.createLocalAccount(
+        displayName: 'Nikhil',
+        themeMode: ThemeMode.system,
+        use24hClock: false,
+        weekStartDay: DateTime.monday,
+      );
+      final task = await tasksRepo.createTask(
+        userId: account.profile.id,
+        accountMode: 'offlineOnly',
+        title: 'Local draft',
+      );
+
+      final cloudUser = await remote.signUp(
+        email: 'pullfirst@wain.app',
+        password: 'password123',
+      );
+      await sync.linkLocalAccountToCloud(
+        localUserId: account.profile.id,
+        cloudUser: cloudUser,
+      );
+
+      // Simulate a newer cloud edit for the same task, plus a stale local pending edit.
+      final futureMs = DateTime.now()
+          .toUtc()
+          .add(const Duration(minutes: 5))
+          .millisecondsSinceEpoch;
+      final currentRemote = Map<String, dynamic>.from(
+        remote.tables['tasks']![task.id]!,
+      );
+      currentRemote['title'] = 'Newer cloud title';
+      currentRemote['updated_at'] = futureMs;
+      currentRemote['version'] = 5;
+      remote.tables['tasks']![task.id] = currentRemote;
+
+      final localTask = (await tasksRepo.watchTasks(cloudUser.id).first).single;
+      await tasksRepo.updateTask(
+        existing: localTask,
+        accountMode: 'cloudLinked',
+        title: 'Older local edit',
+        priority: TaskPriority.low,
+      );
+
+      await sync.syncNow(userId: cloudUser.id);
+
+      final resolvedLocal =
+          (await tasksRepo.watchTasks(cloudUser.id).first).single;
+      expect(resolvedLocal.title, 'Newer cloud title');
+      expect(remote.tables['tasks']![task.id]!['title'], 'Newer cloud title');
     },
   );
 }

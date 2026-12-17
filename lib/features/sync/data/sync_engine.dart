@@ -416,26 +416,47 @@ class SyncEngine {
     required String localUserId,
     required CloudAuthUser cloudUser,
   }) async {
-    final now = SyncFields.nowUtcMs();
-    await _db.transaction(() async {
-      for (final adapter in _adapters) {
-        await adapter.migrateUserId(localUserId, cloudUser.id, now);
-      }
-      if (cloudUser.email != null) {
-        await (_db.update(_db.userProfiles)
-              ..where((t) => t.id.equals(cloudUser.id)))
-            .write(UserProfilesCompanion(email: Value(cloudUser.email)));
-      }
-    });
-
-    // Migrate local PIN digest if PIN lock was enabled under the old local UUID.
+    // Stage the local PIN digest under the cloud UID before committing the
+    // SQLite UID migration so a secret-store write failure cannot strand it.
+    String? oldPinKey;
+    String? newPinKey;
+    var stagedNewPin = false;
     if (localUserId != cloudUser.id && _secretStore != null) {
-      final oldKey = 'wain_pin_digest_$localUserId';
-      final newKey = 'wain_pin_digest_${cloudUser.id}';
-      final digest = await _secretStore.read(oldKey);
+      oldPinKey = 'wain_pin_digest_$localUserId';
+      newPinKey = 'wain_pin_digest_${cloudUser.id}';
+      final digest = await _secretStore.read(oldPinKey);
       if (digest != null) {
-        await _secretStore.write(newKey, digest);
-        await _secretStore.delete(oldKey);
+        await _secretStore.write(newPinKey, digest);
+        stagedNewPin = true;
+      }
+    }
+
+    final now = SyncFields.nowUtcMs();
+    try {
+      await _db.transaction(() async {
+        for (final adapter in _adapters) {
+          await adapter.migrateUserId(localUserId, cloudUser.id, now);
+        }
+        if (cloudUser.email != null) {
+          await (_db.update(_db.userProfiles)
+                ..where((t) => t.id.equals(cloudUser.id)))
+              .write(UserProfilesCompanion(email: Value(cloudUser.email)));
+        }
+      });
+    } catch (_) {
+      if (stagedNewPin && newPinKey != null && _secretStore != null) {
+        try {
+          await _secretStore.delete(newPinKey);
+        } catch (_) {}
+      }
+      rethrow;
+    }
+
+    if (stagedNewPin && oldPinKey != null && _secretStore != null) {
+      try {
+        await _secretStore.delete(oldPinKey);
+      } catch (_) {
+        // New digest is already stored; old key cleanup can be skipped safely.
       }
     }
 
@@ -445,7 +466,9 @@ class SyncEngine {
   /// Disconnects Supabase cloud sync and returns the workspace to `offlineOnly`
   /// while keeping all local data intact.
   Future<void> switchToOfflineOnly(String userId) async {
-    await _remote.signOut();
+    if (_remote.currentUser != null) {
+      await _remote.signOut();
+    }
     await _db.transaction(() async {
       for (final adapter in _adapters) {
         await adapter.markLocalOnly(userId);
@@ -456,10 +479,11 @@ class SyncEngine {
     });
   }
 
-  /// Pushes pending local changes and pulls remote changes with conflict resolution.
+  /// Pulls remote changes with conflict resolution, then pushes newer pending
+  /// local changes so stale local edits never clobber newer cloud rows.
   Future<SyncRunResult> syncNow({required String userId}) async {
-    final pushed = await _pushPending(userId);
     final pulled = await _pullRemote(userId);
+    final pushed = await _pushPending(userId);
     final now = SyncFields.nowUtcMs();
     await _setMetadata('last_synced_at_$userId', '$now', now);
     return SyncRunResult(
@@ -520,17 +544,25 @@ class SyncEngine {
   }
 
   Future<int> _pullRemote(String userId) async {
-    final cursorKey = 'last_pulled_at_$userId';
-    final cursorRow = await (_db.select(
+    final legacyCursorKey = 'last_pulled_at_$userId';
+    final legacyRow = await (_db.select(
       _db.syncMetadata,
-    )..where((t) => t.key.equals(cursorKey))).getSingleOrNull();
-    var maxUpdatedAt = cursorRow == null
+    )..where((t) => t.key.equals(legacyCursorKey))).getSingleOrNull();
+    final legacySince = legacyRow == null
         ? 0
-        : (int.tryParse(cursorRow.value) ?? 0);
-    final since = maxUpdatedAt;
+        : (int.tryParse(legacyRow.value) ?? 0);
     var pulledTotal = 0;
 
     for (final adapter in _adapters) {
+      final tableCursorKey = 'last_pulled_at_${userId}_${adapter.remoteTable}';
+      final cursorRow = await (_db.select(
+        _db.syncMetadata,
+      )..where((t) => t.key.equals(tableCursorKey))).getSingleOrNull();
+      final since = cursorRow == null
+          ? legacySince
+          : (int.tryParse(cursorRow.value) ?? legacySince);
+      var tableMaxUpdatedAt = since;
+
       final remoteRows = await _remote.fetchChangesSince(
         table: adapter.remoteTable,
         userId: userId,
@@ -550,8 +582,8 @@ class SyncEngine {
         for (final remoteRow in remoteRows) {
           final id = remoteRow['id'] as String;
           final remoteUpdatedAt = (remoteRow['updated_at'] as int?) ?? 0;
-          if (remoteUpdatedAt > maxUpdatedAt) {
-            maxUpdatedAt = remoteUpdatedAt;
+          if (remoteUpdatedAt > tableMaxUpdatedAt) {
+            tableMaxUpdatedAt = remoteUpdatedAt;
           }
 
           final localJson = await adapter.fetchByIdJson(id);
@@ -580,10 +612,14 @@ class SyncEngine {
           }
         }
       });
-    }
 
-    if (maxUpdatedAt > since) {
-      await _setMetadata(cursorKey, '$maxUpdatedAt', SyncFields.nowUtcMs());
+      if (tableMaxUpdatedAt > since) {
+        await _setMetadata(
+          tableCursorKey,
+          '$tableMaxUpdatedAt',
+          SyncFields.nowUtcMs(),
+        );
+      }
     }
 
     return pulledTotal;

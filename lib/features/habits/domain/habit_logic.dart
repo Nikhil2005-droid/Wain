@@ -88,6 +88,9 @@ bool isCheckInCompletedForHabit(Habit habit, HabitCheckIn? checkIn) {
   return checkIn.value >= habit.targetValue;
 }
 
+DateTime _addCalendarDays(DateTime d, int days) =>
+    DateTime(d.year, d.month, d.day + days);
+
 /// Computes streaks, 30-day consistency %, and 14-day history for [habit].
 HabitStats computeHabitStats({
   required Habit habit,
@@ -117,7 +120,7 @@ HabitStats computeHabitStats({
   // Build 14-day calendar strip (oldest -> today).
   final recentDays = <HabitDaySummary>[];
   for (var offset = 13; offset >= 0; offset--) {
-    final day = today.subtract(Duration(days: offset));
+    final day = _addCalendarDays(today, -offset);
     final key = formatDateKey(day);
     final ci = byDate[key];
     recentDays.add(
@@ -191,7 +194,7 @@ HabitStats computeHabitStats({
         running = 0;
       }
     }
-    cursor = cursor.add(const Duration(days: 1));
+    cursor = _addCalendarDays(cursor, 1);
   }
 
   // Compute current streak walking backward from today (or yesterday if today pending).
@@ -199,7 +202,7 @@ HabitStats computeHabitStats({
   if (todayCompleted) {
     currentStreak = 1;
   }
-  var back = today.subtract(const Duration(days: 1));
+  var back = _addCalendarDays(today, -1);
   while (!back.isBefore(startDay)) {
     final scheduled = isHabitScheduledOn(habit, back);
     final ci = byDate[formatDateKey(back)];
@@ -211,12 +214,12 @@ HabitStats computeHabitStats({
     } else if (scheduled && !skipped && !habit.isPaused) {
       break;
     }
-    back = back.subtract(const Duration(days: 1));
+    back = _addCalendarDays(back, -1);
   }
   if (currentStreak > bestStreak) bestStreak = currentStreak;
 
   // Consistency over last 30 days (starting from max(startDay, today - 29)).
-  final thirtyDaysAgo = today.subtract(const Duration(days: 29));
+  final thirtyDaysAgo = _addCalendarDays(today, -29);
   final windowStart = startDay.isAfter(thirtyDaysAgo)
       ? startDay
       : thirtyDaysAgo;
@@ -235,7 +238,7 @@ HabitStats computeHabitStats({
     } else if (scheduled && !skipped && !(w == today)) {
       scheduledOpportunities++;
     }
-    w = w.add(const Duration(days: 1));
+    w = _addCalendarDays(w, 1);
   }
   final consistency = scheduledOpportunities == 0
       ? (todayCompleted ? 100.0 : 0.0)
@@ -273,7 +276,7 @@ _computeWeeklyStats({
 
   DateTime weekStartOf(DateTime d) {
     final offset = (d.weekday - weekStartDay + 7) % 7;
-    return d.subtract(Duration(days: offset));
+    return _addCalendarDays(d, -offset);
   }
 
   final currentWeekStart = weekStartOf(today);
@@ -289,7 +292,7 @@ _computeWeeklyStats({
   int countCompletedInWeek(DateTime ws) {
     var count = 0;
     for (var i = 0; i < 7; i++) {
-      final ci = byDate[formatDateKey(ws.add(Duration(days: i)))];
+      final ci = byDate[formatDateKey(_addCalendarDays(ws, i))];
       if (isCheckInCompletedForHabit(habit, ci)) count++;
     }
     return count;
@@ -306,23 +309,23 @@ _computeWeeklyStats({
     } else if (cursor != currentWeekStart && !habit.isPaused) {
       running = 0;
     }
-    cursor = cursor.add(const Duration(days: 7));
+    cursor = _addCalendarDays(cursor, 7);
   }
 
   var currentStreak = countCompletedInWeek(currentWeekStart) >= target ? 1 : 0;
-  var back = currentWeekStart.subtract(const Duration(days: 7));
+  var back = _addCalendarDays(currentWeekStart, -7);
   while (!back.isBefore(firstWeekStart)) {
     if (countCompletedInWeek(back) >= target) {
       currentStreak++;
     } else if (!habit.isPaused) {
       break;
     }
-    back = back.subtract(const Duration(days: 7));
+    back = _addCalendarDays(back, -7);
   }
   if (currentStreak > bestStreak) bestStreak = currentStreak;
 
   // Consistency across up to last 4 weeks.
-  final fourWeeksAgo = currentWeekStart.subtract(const Duration(days: 21));
+  final fourWeeksAgo = _addCalendarDays(currentWeekStart, -21);
   final windowStart = firstWeekStart.isAfter(fourWeeksAgo)
       ? firstWeekStart
       : fourWeeksAgo;
@@ -341,7 +344,7 @@ _computeWeeklyStats({
       weeksCount++;
       totalRatio += (done / target).clamp(0.0, 1.0);
     }
-    w = w.add(const Duration(days: 7));
+    w = _addCalendarDays(w, 7);
   }
 
   final consistency = weeksCount == 0 ? 0.0 : (totalRatio / weeksCount) * 100.0;

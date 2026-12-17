@@ -23,96 +23,120 @@ class WorkspaceBackupService {
   final AppDatabase _db;
 
   Future<String> exportJson() async {
-    final profile =
-        await (_db.select(_db.userProfiles)
-              ..where((t) => t.deletedAt.isNull())
-              ..orderBy([(t) => OrderingTerm.asc(t.createdAt)])
-              ..limit(1))
-            .getSingleOrNull();
+    final payload = await _db.transaction(() async {
+      final profile =
+          await (_db.select(_db.userProfiles)
+                ..where((t) => t.deletedAt.isNull())
+                ..orderBy([(t) => OrderingTerm.asc(t.createdAt)])
+                ..limit(1))
+              .getSingleOrNull();
 
-    if (profile == null) {
-      throw const BackupFormatException(
-        'Create a local account before exporting a backup.',
-      );
-    }
+      if (profile == null) {
+        throw const BackupFormatException(
+          'Create a local account before exporting a backup.',
+        );
+      }
 
-    final prefs =
-        await (_db.select(_db.userPreferences)
-              ..where((t) => t.userId.equals(profile.id) & t.deletedAt.isNull())
-              ..limit(1))
-            .getSingleOrNull();
+      final prefs =
+          await (_db.select(_db.userPreferences)
+                ..where(
+                  (t) => t.userId.equals(profile.id) & t.deletedAt.isNull(),
+                )
+                ..limit(1))
+              .getSingleOrNull();
 
-    final categories = await (_db.select(
-      _db.categories,
-    )..where((t) => t.userId.equals(profile.id) & t.deletedAt.isNull())).get();
-    final goals = await (_db.select(
-      _db.goals,
-    )..where((t) => t.userId.equals(profile.id) & t.deletedAt.isNull())).get();
-    final milestones = await (_db.select(
-      _db.milestones,
-    )..where((t) => t.userId.equals(profile.id) & t.deletedAt.isNull())).get();
-    final projects = await (_db.select(
-      _db.projects,
-    )..where((t) => t.userId.equals(profile.id) & t.deletedAt.isNull())).get();
-    final tasks = await (_db.select(
-      _db.tasks,
-    )..where((t) => t.userId.equals(profile.id) & t.deletedAt.isNull())).get();
-    final activities = await (_db.select(
-      _db.scheduledActivities,
-    )..where((t) => t.userId.equals(profile.id) & t.deletedAt.isNull())).get();
-    final habits = await (_db.select(
-      _db.habits,
-    )..where((t) => t.userId.equals(profile.id) & t.deletedAt.isNull())).get();
-    final habitCheckIns = await (_db.select(
-      _db.habitCheckIns,
-    )..where((t) => t.userId.equals(profile.id) & t.deletedAt.isNull())).get();
-    final focusSessions = await (_db.select(
-      _db.focusSessions,
-    )..where((t) => t.userId.equals(profile.id) & t.deletedAt.isNull())).get();
-    final reminders = await (_db.select(
-      _db.reminders,
-    )..where((t) => t.userId.equals(profile.id) & t.deletedAt.isNull())).get();
+      final categories =
+          await (_db.select(_db.categories)..where(
+                (t) => t.userId.equals(profile.id) & t.deletedAt.isNull(),
+              ))
+              .get();
+      final goals =
+          await (_db.select(_db.goals)..where(
+                (t) => t.userId.equals(profile.id) & t.deletedAt.isNull(),
+              ))
+              .get();
+      final milestones =
+          await (_db.select(_db.milestones)..where(
+                (t) => t.userId.equals(profile.id) & t.deletedAt.isNull(),
+              ))
+              .get();
+      final projects =
+          await (_db.select(_db.projects)..where(
+                (t) => t.userId.equals(profile.id) & t.deletedAt.isNull(),
+              ))
+              .get();
+      final tasks =
+          await (_db.select(_db.tasks)..where(
+                (t) => t.userId.equals(profile.id) & t.deletedAt.isNull(),
+              ))
+              .get();
+      final activities =
+          await (_db.select(_db.scheduledActivities)..where(
+                (t) => t.userId.equals(profile.id) & t.deletedAt.isNull(),
+              ))
+              .get();
+      final habits =
+          await (_db.select(_db.habits)..where(
+                (t) => t.userId.equals(profile.id) & t.deletedAt.isNull(),
+              ))
+              .get();
+      final habitCheckIns =
+          await (_db.select(_db.habitCheckIns)..where(
+                (t) => t.userId.equals(profile.id) & t.deletedAt.isNull(),
+              ))
+              .get();
+      final focusSessions =
+          await (_db.select(_db.focusSessions)..where(
+                (t) => t.userId.equals(profile.id) & t.deletedAt.isNull(),
+              ))
+              .get();
+      final reminders =
+          await (_db.select(_db.reminders)..where(
+                (t) => t.userId.equals(profile.id) & t.deletedAt.isNull(),
+              ))
+              .get();
 
-    final payload = <String, Object?>{
-      'app': appIdentifier,
-      'schemaVersion': currentSchemaVersion,
-      'exportedAtUtc': DateTime.now().toUtc().toIso8601String(),
-      'profile': {
-        'id': profile.id,
-        'displayName': profile.displayName,
-        'email': profile.email,
-        'avatarKey': profile.avatarKey,
-        'accountMode': profile.accountMode,
-        'createdAt': profile.createdAt,
-        'updatedAt': profile.updatedAt,
-        'version': profile.version,
-      },
-      'preferences': prefs == null
-          ? null
-          : {
-              'id': prefs.id,
-              'userId': prefs.userId,
-              'themeMode': prefs.themeMode,
-              'accentColorHex': prefs.accentColorHex,
-              'use24hClock': prefs.use24hClock,
-              'weekStartDay': prefs.weekStartDay,
-              'quietHoursStart': prefs.quietHoursStart,
-              'quietHoursEnd': prefs.quietHoursEnd,
-              'createdAt': prefs.createdAt,
-              'updatedAt': prefs.updatedAt,
-              'version': prefs.version,
-            },
-      'categories': [for (final c in categories) c.toJson()],
-      'goals': [for (final g in goals) g.toJson()],
-      'milestones': [for (final m in milestones) m.toJson()],
-      'projects': [for (final p in projects) p.toJson()],
-      'tasks': [for (final t in tasks) t.toJson()],
-      'scheduledActivities': [for (final a in activities) a.toJson()],
-      'habits': [for (final h in habits) h.toJson()],
-      'habitCheckIns': [for (final ci in habitCheckIns) ci.toJson()],
-      'focusSessions': [for (final fs in focusSessions) fs.toJson()],
-      'reminders': [for (final r in reminders) r.toJson()],
-    };
+      return <String, Object?>{
+        'app': appIdentifier,
+        'schemaVersion': currentSchemaVersion,
+        'exportedAtUtc': DateTime.now().toUtc().toIso8601String(),
+        'profile': {
+          'id': profile.id,
+          'displayName': profile.displayName,
+          'email': profile.email,
+          'avatarKey': profile.avatarKey,
+          'accountMode': profile.accountMode,
+          'createdAt': profile.createdAt,
+          'updatedAt': profile.updatedAt,
+          'version': profile.version,
+        },
+        'preferences': prefs == null
+            ? null
+            : {
+                'id': prefs.id,
+                'userId': prefs.userId,
+                'themeMode': prefs.themeMode,
+                'accentColorHex': prefs.accentColorHex,
+                'use24hClock': prefs.use24hClock,
+                'weekStartDay': prefs.weekStartDay,
+                'quietHoursStart': prefs.quietHoursStart,
+                'quietHoursEnd': prefs.quietHoursEnd,
+                'createdAt': prefs.createdAt,
+                'updatedAt': prefs.updatedAt,
+                'version': prefs.version,
+              },
+        'categories': [for (final c in categories) c.toJson()],
+        'goals': [for (final g in goals) g.toJson()],
+        'milestones': [for (final m in milestones) m.toJson()],
+        'projects': [for (final p in projects) p.toJson()],
+        'tasks': [for (final t in tasks) t.toJson()],
+        'scheduledActivities': [for (final a in activities) a.toJson()],
+        'habits': [for (final h in habits) h.toJson()],
+        'habitCheckIns': [for (final ci in habitCheckIns) ci.toJson()],
+        'focusSessions': [for (final fs in focusSessions) fs.toJson()],
+        'reminders': [for (final r in reminders) r.toJson()],
+      };
+    });
 
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
@@ -169,6 +193,8 @@ class WorkspaceBackupService {
     }
 
     await _db.transaction(() async {
+      await _db.delete(_db.syncOperations).go();
+      await _db.delete(_db.syncMetadata).go();
       await _db.delete(_db.reminders).go();
       await _db.delete(_db.focusSessions).go();
       await _db.delete(_db.habitCheckIns).go();

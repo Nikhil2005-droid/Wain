@@ -154,4 +154,51 @@ void main() {
       expect(completedResult.topLevelTasks.map((t) => t.id), [tDone.id]);
     },
   );
+
+  test(
+    'TasksRepository enforces one-level subtask nesting and atomic version increments',
+    () async {
+      final root = await repo.createTask(
+        userId: 'u1',
+        accountMode: 'cloudLinked',
+        title: 'Root task',
+      );
+      final child = await repo.createTask(
+        userId: 'u1',
+        accountMode: 'cloudLinked',
+        title: 'Child task',
+        parentTaskId: root.id,
+      );
+
+      await expectLater(
+        repo.createTask(
+          userId: 'u1',
+          accountMode: 'cloudLinked',
+          title: 'Grandchild task',
+          parentTaskId: child.id,
+        ),
+        throwsArgumentError,
+      );
+
+      await repo.updateTask(
+        existing: root,
+        accountMode: 'cloudLinked',
+        title: 'Root v2',
+        priority: TaskPriority.high,
+      );
+      await repo.updateTask(
+        existing:
+            root, // Stale v1 snapshot should still advance stored v2 -> v3.
+        accountMode: 'cloudLinked',
+        title: 'Root v3',
+        priority: TaskPriority.urgent,
+      );
+
+      final latest = (await repo.watchTasks('u1').first).firstWhere(
+        (t) => t.id == root.id,
+      );
+      expect(latest.title, 'Root v3');
+      expect(latest.version, 3);
+    },
+  );
 }

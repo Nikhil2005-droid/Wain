@@ -39,7 +39,8 @@ GoRouter createWainRouter(Ref ref) {
       final sessionAsync = ref.read(accountControllerProvider);
       final location = state.matchedLocation;
 
-      if (sessionAsync.isLoading && !sessionAsync.hasValue) {
+      if ((sessionAsync.isLoading || sessionAsync.hasError) &&
+          !sessionAsync.hasValue) {
         return location == '/splash' ? null : '/splash';
       }
 

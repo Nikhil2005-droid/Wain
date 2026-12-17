@@ -73,9 +73,19 @@ class RemindersScreen extends ConsumerWidget {
                       const SizedBox(width: WainSpacing.sm),
                       if (quietStart != null && quietEnd != null)
                         TextButton(
-                          onPressed: () => ref
-                              .read(accountControllerProvider.notifier)
-                              .updatePreferences(clearQuietHours: true),
+                          onPressed: () async {
+                            await ref
+                                .read(accountControllerProvider.notifier)
+                                .updatePreferences(clearQuietHours: true);
+                            if (account != null) {
+                              await ref
+                                  .read(remindersRepositoryProvider)
+                                  .rescheduleAllEnabled(
+                                    userId: account.profile.id,
+                                    accountMode: account.profile.accountMode,
+                                  );
+                            }
+                          },
                           child: const Text('Disable'),
                         ),
                       OutlinedButton(
@@ -169,12 +179,25 @@ class RemindersScreen extends ConsumerWidget {
     );
     if (endPicked == null) return;
 
+    final startMinutes = minutesFromTimeOfDay(startPicked);
+    final endMinutes = minutesFromTimeOfDay(endPicked);
     await ref
         .read(accountControllerProvider.notifier)
         .updatePreferences(
-          quietHoursStart: minutesFromTimeOfDay(startPicked),
-          quietHoursEnd: minutesFromTimeOfDay(endPicked),
+          quietHoursStart: startMinutes,
+          quietHoursEnd: endMinutes,
         );
+    final account = ref.read(accountControllerProvider).value?.account;
+    if (account != null) {
+      await ref
+          .read(remindersRepositoryProvider)
+          .rescheduleAllEnabled(
+            userId: account.profile.id,
+            accountMode: account.profile.accountMode,
+            quietHoursStart: startMinutes,
+            quietHoursEnd: endMinutes,
+          );
+    }
   }
 }
 

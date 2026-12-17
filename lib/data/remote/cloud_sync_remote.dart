@@ -106,9 +106,9 @@ class SupabaseCloudSyncRemote implements CloudSyncRemote {
         password: password,
       );
       final user = res.user;
-      if (user == null) {
+      if (user == null || res.session == null) {
         throw const CloudSyncException(
-          'Sign-up requires email confirmation before linking.',
+          'Sign-up requires email confirmation before linking. Check your email, then sign in.',
         );
       }
       return CloudAuthUser(id: user.id, email: user.email);
@@ -143,16 +143,29 @@ class SupabaseCloudSyncRemote implements CloudSyncRemote {
     required int sinceUpdatedAtMs,
   }) async {
     try {
+      const pageSize = 1000;
       final userCol = table == 'user_profiles' ? 'id' : 'user_id';
-      final data = await _client
-          .from(table)
-          .select()
-          .eq(userCol, userId)
-          .gt('updated_at', sinceUpdatedAtMs)
-          .order('updated_at', ascending: true);
-      return List<Map<String, dynamic>>.from(
-        (data as List).map((e) => Map<String, dynamic>.from(e as Map)),
-      );
+      final allRows = <Map<String, dynamic>>[];
+      var offset = 0;
+
+      while (true) {
+        final data = await _client
+            .from(table)
+            .select()
+            .eq(userCol, userId)
+            .gt('updated_at', sinceUpdatedAtMs)
+            .order('updated_at', ascending: true)
+            .order('id', ascending: true)
+            .range(offset, offset + pageSize - 1);
+        final batch = List<Map<String, dynamic>>.from(
+          (data as List).map((e) => Map<String, dynamic>.from(e as Map)),
+        );
+        allRows.addAll(batch);
+        if (batch.length < pageSize) break;
+        offset += pageSize;
+      }
+
+      return allRows;
     } on PostgrestException catch (e) {
       throw CloudSyncException('Sync pull failed on $table: ${e.message}');
     }

@@ -62,22 +62,24 @@ class TasksRepository {
     required String categoryId,
     required String accountMode,
   }) async {
-    final existing = await (_db.select(
-      _db.categories,
-    )..where((t) => t.id.equals(categoryId))).getSingleOrNull();
-    if (existing == null) return;
-
     final now = SyncFields.nowUtcMs();
-    await (_db.update(
-      _db.categories,
-    )..where((t) => t.id.equals(categoryId))).write(
-      CategoriesCompanion(
-        deletedAt: Value(now),
-        updatedAt: Value(now),
-        version: Value(existing.version + 1),
-        syncState: Value(SyncFields.deleteState(accountMode)),
-      ),
-    );
+    await _db.transaction(() async {
+      final existing = await (_db.select(
+        _db.categories,
+      )..where((t) => t.id.equals(categoryId))).getSingleOrNull();
+      if (existing == null) return;
+
+      await (_db.update(
+        _db.categories,
+      )..where((t) => t.id.equals(categoryId))).write(
+        CategoriesCompanion(
+          deletedAt: Value(now),
+          updatedAt: Value(now),
+          version: Value(existing.version + 1),
+          syncState: Value(SyncFields.deleteState(accountMode)),
+        ),
+      );
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -137,16 +139,23 @@ class TasksRepository {
     required Goal goal,
     required String accountMode,
   }) async {
-    final nextStatus = goal.status == 'completed' ? 'active' : 'completed';
     final now = SyncFields.nowUtcMs();
-    await (_db.update(_db.goals)..where((t) => t.id.equals(goal.id))).write(
-      GoalsCompanion(
-        status: Value(nextStatus),
-        updatedAt: Value(now),
-        version: Value(goal.version + 1),
-        syncState: Value(SyncFields.upsertState(accountMode)),
-      ),
-    );
+    await _db.transaction(() async {
+      final fresh = await (_db.select(
+        _db.goals,
+      )..where((t) => t.id.equals(goal.id))).getSingleOrNull();
+      if (fresh == null) return;
+
+      final nextStatus = fresh.status == 'completed' ? 'active' : 'completed';
+      await (_db.update(_db.goals)..where((t) => t.id.equals(goal.id))).write(
+        GoalsCompanion(
+          status: Value(nextStatus),
+          updatedAt: Value(now),
+          version: Value(fresh.version + 1),
+          syncState: Value(SyncFields.upsertState(accountMode)),
+        ),
+      );
+    });
   }
 
   Future<void> softDeleteGoal({
@@ -228,38 +237,47 @@ class TasksRepository {
     required String accountMode,
   }) async {
     final now = SyncFields.nowUtcMs();
-    await (_db.update(
-      _db.milestones,
-    )..where((t) => t.id.equals(milestone.id))).write(
-      MilestonesCompanion(
-        isCompleted: Value(!milestone.isCompleted),
-        updatedAt: Value(now),
-        version: Value(milestone.version + 1),
-        syncState: Value(SyncFields.upsertState(accountMode)),
-      ),
-    );
+    await _db.transaction(() async {
+      final fresh = await (_db.select(
+        _db.milestones,
+      )..where((t) => t.id.equals(milestone.id))).getSingleOrNull();
+      if (fresh == null) return;
+
+      await (_db.update(
+        _db.milestones,
+      )..where((t) => t.id.equals(milestone.id))).write(
+        MilestonesCompanion(
+          isCompleted: Value(!fresh.isCompleted),
+          updatedAt: Value(now),
+          version: Value(fresh.version + 1),
+          syncState: Value(SyncFields.upsertState(accountMode)),
+        ),
+      );
+    });
   }
 
   Future<void> softDeleteMilestone({
     required String milestoneId,
     required String accountMode,
   }) async {
-    final existing = await (_db.select(
-      _db.milestones,
-    )..where((t) => t.id.equals(milestoneId))).getSingleOrNull();
-    if (existing == null) return;
-
     final now = SyncFields.nowUtcMs();
-    await (_db.update(
-      _db.milestones,
-    )..where((t) => t.id.equals(milestoneId))).write(
-      MilestonesCompanion(
-        deletedAt: Value(now),
-        updatedAt: Value(now),
-        version: Value(existing.version + 1),
-        syncState: Value(SyncFields.deleteState(accountMode)),
-      ),
-    );
+    await _db.transaction(() async {
+      final existing = await (_db.select(
+        _db.milestones,
+      )..where((t) => t.id.equals(milestoneId))).getSingleOrNull();
+      if (existing == null) return;
+
+      await (_db.update(
+        _db.milestones,
+      )..where((t) => t.id.equals(milestoneId))).write(
+        MilestonesCompanion(
+          deletedAt: Value(now),
+          updatedAt: Value(now),
+          version: Value(existing.version + 1),
+          syncState: Value(SyncFields.deleteState(accountMode)),
+        ),
+      );
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -317,29 +335,36 @@ class TasksRepository {
     required String accountMode,
   }) async {
     final now = SyncFields.nowUtcMs();
-    await (_db.update(
-      _db.projects,
-    )..where((t) => t.id.equals(project.id))).write(
-      ProjectsCompanion(
-        isArchived: Value(!project.isArchived),
-        updatedAt: Value(now),
-        version: Value(project.version + 1),
-        syncState: Value(SyncFields.upsertState(accountMode)),
-      ),
-    );
+    await _db.transaction(() async {
+      final fresh = await (_db.select(
+        _db.projects,
+      )..where((t) => t.id.equals(project.id))).getSingleOrNull();
+      if (fresh == null) return;
+
+      await (_db.update(
+        _db.projects,
+      )..where((t) => t.id.equals(project.id))).write(
+        ProjectsCompanion(
+          isArchived: Value(!fresh.isArchived),
+          updatedAt: Value(now),
+          version: Value(fresh.version + 1),
+          syncState: Value(SyncFields.upsertState(accountMode)),
+        ),
+      );
+    });
   }
 
   Future<void> softDeleteProject({
     required String projectId,
     required String accountMode,
   }) async {
-    final existing = await (_db.select(
-      _db.projects,
-    )..where((t) => t.id.equals(projectId))).getSingleOrNull();
-    if (existing == null) return;
-
     final now = SyncFields.nowUtcMs();
     await _db.transaction(() async {
+      final existing = await (_db.select(
+        _db.projects,
+      )..where((t) => t.id.equals(projectId))).getSingleOrNull();
+      if (existing == null) return;
+
       await (_db.update(
         _db.projects,
       )..where((t) => t.id.equals(projectId))).write(
@@ -397,6 +422,26 @@ class TasksRepository {
       throw ArgumentError.value(title, 'title', 'Task title is required.');
     }
 
+    if (parentTaskId != null) {
+      final parent = await (_db.select(
+        _db.tasks,
+      )..where((t) => t.id.equals(parentTaskId))).getSingleOrNull();
+      if (parent == null || parent.deletedAt != null) {
+        throw ArgumentError.value(
+          parentTaskId,
+          'parentTaskId',
+          'Parent task does not exist.',
+        );
+      }
+      if (parent.parentTaskId != null) {
+        throw ArgumentError.value(
+          parentTaskId,
+          'parentTaskId',
+          'Subtasks can only be nested one level deep.',
+        );
+      }
+    }
+
     final id = _uuid.v4();
     final now = SyncFields.nowUtcMs();
     await _db
@@ -445,33 +490,44 @@ class TasksRepository {
     }
 
     final now = SyncFields.nowUtcMs();
-    await (_db.update(_db.tasks)..where((t) => t.id.equals(existing.id))).write(
-      TasksCompanion(
-        title: Value(trimmed),
-        notes: Value(_cleanOptional(notes)),
-        priority: Value(priority),
-        dueAt: clearDueAt
-            ? const Value(null)
-            : (dueAt != null
-                  ? Value(dueAt.toUtc().millisecondsSinceEpoch)
-                  : const Value.absent()),
-        estimatedMinutes: clearEstimatedMinutes
-            ? const Value(null)
-            : (estimatedMinutes != null
-                  ? Value(estimatedMinutes)
-                  : const Value.absent()),
-        projectId: clearProjectId
-            ? const Value(null)
-            : (projectId != null ? Value(projectId) : const Value.absent()),
-        categoryId: clearCategoryId
-            ? const Value(null)
-            : (categoryId != null ? Value(categoryId) : const Value.absent()),
-        tags: tags != null ? Value(_normalizeTags(tags)) : const Value.absent(),
-        updatedAt: Value(now),
-        version: Value(existing.version + 1),
-        syncState: Value(SyncFields.upsertState(accountMode)),
-      ),
-    );
+    await _db.transaction(() async {
+      final fresh = await (_db.select(
+        _db.tasks,
+      )..where((t) => t.id.equals(existing.id))).getSingleOrNull();
+      if (fresh == null) return;
+
+      await (_db.update(
+        _db.tasks,
+      )..where((t) => t.id.equals(existing.id))).write(
+        TasksCompanion(
+          title: Value(trimmed),
+          notes: Value(_cleanOptional(notes)),
+          priority: Value(priority),
+          dueAt: clearDueAt
+              ? const Value(null)
+              : (dueAt != null
+                    ? Value(dueAt.toUtc().millisecondsSinceEpoch)
+                    : const Value.absent()),
+          estimatedMinutes: clearEstimatedMinutes
+              ? const Value(null)
+              : (estimatedMinutes != null
+                    ? Value(estimatedMinutes)
+                    : const Value.absent()),
+          projectId: clearProjectId
+              ? const Value(null)
+              : (projectId != null ? Value(projectId) : const Value.absent()),
+          categoryId: clearCategoryId
+              ? const Value(null)
+              : (categoryId != null ? Value(categoryId) : const Value.absent()),
+          tags: tags != null
+              ? Value(_normalizeTags(tags))
+              : const Value.absent(),
+          updatedAt: Value(now),
+          version: Value(fresh.version + 1),
+          syncState: Value(SyncFields.upsertState(accountMode)),
+        ),
+      );
+    });
   }
 
   Future<void> toggleTaskDone({
@@ -479,17 +535,23 @@ class TasksRepository {
     required String accountMode,
   }) async {
     final now = SyncFields.nowUtcMs();
-    final becomingDone = task.status != 'done';
+    await _db.transaction(() async {
+      final fresh = await (_db.select(
+        _db.tasks,
+      )..where((t) => t.id.equals(task.id))).getSingleOrNull();
+      if (fresh == null) return;
 
-    await (_db.update(_db.tasks)..where((t) => t.id.equals(task.id))).write(
-      TasksCompanion(
-        status: Value(becomingDone ? 'done' : 'todo'),
-        completedAt: Value(becomingDone ? now : null),
-        updatedAt: Value(now),
-        version: Value(task.version + 1),
-        syncState: Value(SyncFields.upsertState(accountMode)),
-      ),
-    );
+      final becomingDone = fresh.status != 'done';
+      await (_db.update(_db.tasks)..where((t) => t.id.equals(task.id))).write(
+        TasksCompanion(
+          status: Value(becomingDone ? 'done' : 'todo'),
+          completedAt: Value(becomingDone ? now : null),
+          updatedAt: Value(now),
+          version: Value(fresh.version + 1),
+          syncState: Value(SyncFields.upsertState(accountMode)),
+        ),
+      );
+    });
   }
 
   Future<void> softDeleteTask({

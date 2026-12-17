@@ -333,10 +333,13 @@ List<DailyAnalyticsBucket> _buildBuckets({
 
       if (a.status == 'completed' && !focusActivityIds.contains(a.id)) {
         if (a.actualStart != null && a.actualEnd != null) {
-          actual += ((a.actualEnd! - a.actualStart!) / 60000).round().clamp(
-            0,
-            1440,
-          );
+          if (a.actualEnd! > bStartMs && a.actualStart! < bEndMs) {
+            final acStart = a.actualStart! < bStartMs
+                ? bStartMs
+                : a.actualStart!;
+            final acEnd = a.actualEnd! > bEndMs ? bEndMs : a.actualEnd!;
+            actual += ((acEnd - acStart) / 60000).round().clamp(0, 1440);
+          }
         } else {
           actual += mins;
         }

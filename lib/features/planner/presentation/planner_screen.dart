@@ -148,13 +148,19 @@ class PlannerScreen extends ConsumerWidget {
     required bool use24h,
   }) {
     final activitiesAsync = ref.watch(dayActivitiesStreamProvider);
+    final scheduledTaskIds =
+        (activitiesAsync.value ?? const <ScheduledActivity>[])
+            .map((a) => a.taskId)
+            .whereType<String>()
+            .toSet();
     final allTasks = ref.watch(tasksStreamProvider).value ?? const <Task>[];
     final openTasks = allTasks
         .where(
           (t) =>
               t.deletedAt == null &&
               t.parentTaskId == null &&
-              t.status != 'done',
+              t.status != 'done' &&
+              !scheduledTaskIds.contains(t.id),
         )
         .toList();
     final isWide = MediaQuery.sizeOf(context).width >= WainBreakpoints.desktop;

@@ -74,6 +74,8 @@ class SyncStatusState {
 const Object _sentinel = Object();
 
 class SyncController extends Notifier<SyncStatusState> {
+  bool _operationInFlight = false;
+
   @override
   SyncStatusState build() {
     final remote = ref.watch(cloudSyncRemoteProvider);
@@ -112,8 +114,9 @@ class SyncController extends Notifier<SyncStatusState> {
     required bool isSignUp,
   }) async {
     final current = ref.read(accountControllerProvider).value?.account;
-    if (current == null) return;
+    if (current == null || _operationInFlight || state.isSyncing) return;
 
+    _operationInFlight = true;
     final remote = ref.read(cloudSyncRemoteProvider);
     final engine = ref.read(syncEngineProvider);
     state = state.copyWith(isSyncing: true, lastError: null);
@@ -143,13 +146,24 @@ class SyncController extends Notifier<SyncStatusState> {
     } catch (e) {
       state = state.copyWith(isSyncing: false, lastError: '$e');
       rethrow;
+    } finally {
+      _operationInFlight = false;
+      if (state.isSyncing) {
+        state = state.copyWith(isSyncing: false);
+      }
     }
   }
 
   Future<void> syncNow() async {
     final uid = ref.read(activeUserIdProvider);
-    if (uid == null || !state.isCloudLinked) return;
+    if (uid == null ||
+        !state.isCloudLinked ||
+        _operationInFlight ||
+        state.isSyncing) {
+      return;
+    }
 
+    _operationInFlight = true;
     final engine = ref.read(syncEngineProvider);
     state = state.copyWith(isSyncing: true, lastError: null);
 
@@ -164,25 +178,49 @@ class SyncController extends Notifier<SyncStatusState> {
         lastError: null,
       );
     } on CloudSyncException catch (e) {
-      final pending = await engine.countPendingChanges(uid);
+      var pending = state.pendingCount;
+      try {
+        pending = await engine.countPendingChanges(uid);
+      } catch (_) {}
       state = state.copyWith(
         isSyncing: false,
         pendingCount: pending,
         lastError: e.message,
       );
+    } catch (e) {
+      state = state.copyWith(isSyncing: false, lastError: '$e');
+    } finally {
+      _operationInFlight = false;
+      if (state.isSyncing) {
+        state = state.copyWith(isSyncing: false);
+      }
     }
   }
 
   Future<void> switchToOfflineOnly() async {
     final uid = ref.read(activeUserIdProvider);
-    if (uid == null) return;
+    if (uid == null || _operationInFlight || state.isSyncing) return;
 
-    await ref.read(syncEngineProvider).switchToOfflineOnly(uid);
-    await ref.read(accountControllerProvider.notifier).reloadSession();
-    state = SyncStatusState(
-      isConfigured: ref.read(cloudSyncRemoteProvider).isConfigured,
-      isCloudLinked: false,
-    );
+    _operationInFlight = true;
+    state = state.copyWith(isSyncing: true, lastError: null);
+
+    try {
+      await ref.read(syncEngineProvider).switchToOfflineOnly(uid);
+      await ref.read(accountControllerProvider.notifier).reloadSession();
+      state = SyncStatusState(
+        isConfigured: ref.read(cloudSyncRemoteProvider).isConfigured,
+        isCloudLinked: false,
+      );
+    } on CloudSyncException catch (e) {
+      state = state.copyWith(isSyncing: false, lastError: e.message);
+    } catch (e) {
+      state = state.copyWith(isSyncing: false, lastError: '$e');
+    } finally {
+      _operationInFlight = false;
+      if (state.isSyncing) {
+        state = state.copyWith(isSyncing: false);
+      }
+    }
   }
 }
 

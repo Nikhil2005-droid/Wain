@@ -182,6 +182,16 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                 onSelected: (_) =>
                     ref.read(taskFilterProvider.notifier).setScope(scope),
               ),
+            if (filter.projectId != null)
+              InputChip(
+                key: const Key('clear_project_filter_chip'),
+                label: Text(
+                  'Project: ${projectById[filter.projectId]?.name ?? 'Selected'}',
+                ),
+                onDeleted: () => ref
+                    .read(taskFilterProvider.notifier)
+                    .setProjectFilter(null),
+              ),
           ],
         ),
         const SizedBox(height: WainSpacing.sm),
@@ -256,6 +266,19 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                       'Use Quick Add above or adjust your filters.',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
+                    if (filter.projectId != null ||
+                        filter.priorityFilter != null ||
+                        filter.searchQuery.isNotEmpty ||
+                        filter.scope != TaskViewScope.all) ...[
+                      const SizedBox(height: WainSpacing.xs),
+                      TextButton(
+                        onPressed: () {
+                          _searchController.clear();
+                          ref.read(taskFilterProvider.notifier).resetFilters();
+                        },
+                        child: const Text('Clear filters'),
+                      ),
+                    ],
                   ],
                 ),
               );

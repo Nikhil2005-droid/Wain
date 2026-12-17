@@ -170,4 +170,54 @@ void main() {
       expect(checkIns, isEmpty);
     },
   );
+
+  test(
+    'HabitsRepository incrementCheckIn is atomic and revives soft-deleted check-ins',
+    () async {
+      final habit = await repo.createHabit(
+        userId: 'u1',
+        accountMode: 'offlineOnly',
+        title: 'Pushups',
+        targetType: 'count',
+        targetValue: 5,
+      );
+      final day = DateTime(2026, 12, 17);
+
+      await Future.wait([
+        repo.incrementCheckIn(
+          userId: 'u1',
+          accountMode: 'offlineOnly',
+          habitId: habit.id,
+          dateLocal: day,
+        ),
+        repo.incrementCheckIn(
+          userId: 'u1',
+          accountMode: 'offlineOnly',
+          habitId: habit.id,
+          dateLocal: day,
+        ),
+      ]);
+
+      var checkIns = await repo.watchAllCheckIns('u1').first;
+      expect(checkIns.single.value, 2);
+
+      await repo.removeCheckIn(
+        habitId: habit.id,
+        dateLocal: day,
+        accountMode: 'offlineOnly',
+      );
+      expect(await repo.watchAllCheckIns('u1').first, isEmpty);
+
+      await repo.upsertCheckIn(
+        userId: 'u1',
+        accountMode: 'offlineOnly',
+        habitId: habit.id,
+        dateLocal: day,
+        value: 5,
+      );
+      checkIns = await repo.watchAllCheckIns('u1').first;
+      expect(checkIns.length, 1);
+      expect(checkIns.single.value, 5);
+    },
+  );
 }

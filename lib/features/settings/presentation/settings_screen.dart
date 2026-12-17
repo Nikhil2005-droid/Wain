@@ -597,7 +597,7 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Restoring a JSON backup replaces your current local profile and preferences.',
+              'Restoring a JSON backup replaces all current local workspace data (tasks, planner, habits, focus sessions, reminders, profile, and preferences).',
             ),
             const SizedBox(height: WainSpacing.sm),
             TextField(

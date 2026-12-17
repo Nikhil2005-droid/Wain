@@ -146,4 +146,35 @@ void main() {
       expect(sessions, isEmpty);
     },
   );
+
+  test(
+    'FocusRepository rejects stale snapshot transitions after completion',
+    () async {
+      final t0 = DateTime.utc(2026, 12, 17, 10, 0, 0);
+      final staleRunning = await focusRepo.startSession(
+        userId: 'u1',
+        accountMode: 'offlineOnly',
+        title: 'Deep Focus',
+        mode: 'pomodoro',
+        plannedSeconds: 1500,
+        startedAtUtc: t0,
+      );
+
+      await focusRepo.completeSession(
+        session: staleRunning,
+        accountMode: 'offlineOnly',
+        atUtc: t0.add(const Duration(minutes: 25)),
+      );
+
+      await focusRepo.pauseSession(
+        session: staleRunning,
+        accountMode: 'offlineOnly',
+        atUtc: t0.add(const Duration(minutes: 26)),
+      );
+
+      expect(await focusRepo.watchActiveSession('u1').first, isNull);
+      final completed = await focusRepo.watchCompletedSessions('u1').first;
+      expect(completed.single.status, 'completed');
+    },
+  );
 }

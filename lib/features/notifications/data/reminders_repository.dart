@@ -54,22 +54,27 @@ class RemindersRepository {
       quietHoursEnd: quietHoursEnd,
     );
 
-    await _db
-        .into(_db.reminders)
-        .insert(
-          RemindersCompanion.insert(
-            id: id,
-            userId: userId,
-            targetType: Value(targetType),
-            targetId: Value(targetId),
-            title: trimmed,
-            remindAt: adjustedLocal.toUtc().millisecondsSinceEpoch,
-            repeatRule: Value(repeatRule),
-            createdAt: now,
-            updatedAt: now,
-            syncState: Value(SyncFields.upsertState(accountMode)),
-          ),
-        );
+    try {
+      await _db
+          .into(_db.reminders)
+          .insert(
+            RemindersCompanion.insert(
+              id: id,
+              userId: userId,
+              targetType: Value(targetType),
+              targetId: Value(targetId),
+              title: trimmed,
+              remindAt: adjustedLocal.toUtc().millisecondsSinceEpoch,
+              repeatRule: Value(repeatRule),
+              createdAt: now,
+              updatedAt: now,
+              syncState: Value(SyncFields.upsertState(accountMode)),
+            ),
+          );
+    } catch (_) {
+      await _notifications.cancelReminder(id);
+      rethrow;
+    }
 
     return (_db.select(
       _db.reminders,
@@ -84,13 +89,14 @@ class RemindersRepository {
   }) async {
     final nextEnabled = !reminder.isEnabled;
     final now = SyncFields.nowUtcMs();
+    int? adjustedRemindAtMs;
 
     if (nextEnabled) {
       final localTime = DateTime.fromMillisecondsSinceEpoch(
         reminder.remindAt,
         isUtc: true,
       ).toLocal();
-      await _notifications.scheduleReminder(
+      final adjustedLocal = await _notifications.scheduleReminder(
         reminderId: reminder.id,
         title: reminder.title,
         targetType: reminder.targetType,
@@ -99,20 +105,77 @@ class RemindersRepository {
         quietHoursStart: quietHoursStart,
         quietHoursEnd: quietHoursEnd,
       );
+      adjustedRemindAtMs = adjustedLocal.toUtc().millisecondsSinceEpoch;
     } else {
       await _notifications.cancelReminder(reminder.id);
     }
 
-    await (_db.update(
-      _db.reminders,
-    )..where((t) => t.id.equals(reminder.id))).write(
-      RemindersCompanion(
-        isEnabled: Value(nextEnabled),
-        updatedAt: Value(now),
-        version: Value(reminder.version + 1),
-        syncState: Value(SyncFields.upsertState(accountMode)),
-      ),
-    );
+    await _db.transaction(() async {
+      final fresh = await (_db.select(
+        _db.reminders,
+      )..where((t) => t.id.equals(reminder.id))).getSingleOrNull();
+      if (fresh == null) return;
+
+      await (_db.update(
+        _db.reminders,
+      )..where((t) => t.id.equals(reminder.id))).write(
+        RemindersCompanion(
+          isEnabled: Value(nextEnabled),
+          remindAt: adjustedRemindAtMs != null
+              ? Value(adjustedRemindAtMs)
+              : const Value.absent(),
+          updatedAt: Value(now),
+          version: Value(fresh.version + 1),
+          syncState: Value(SyncFields.upsertState(accountMode)),
+        ),
+      );
+    });
+  }
+
+  /// Re-schedules all enabled reminders so quiet-hour edits take effect immediately.
+  Future<void> rescheduleAllEnabled({
+    required String userId,
+    required String accountMode,
+    int? quietHoursStart,
+    int? quietHoursEnd,
+  }) async {
+    final enabled =
+        await (_db.select(_db.reminders)..where(
+              (t) =>
+                  t.userId.equals(userId) &
+                  t.isEnabled.equals(true) &
+                  t.deletedAt.isNull(),
+            ))
+            .get();
+    for (final reminder in enabled) {
+      final localTime = DateTime.fromMillisecondsSinceEpoch(
+        reminder.remindAt,
+        isUtc: true,
+      ).toLocal();
+      final adjustedLocal = await _notifications.scheduleReminder(
+        reminderId: reminder.id,
+        title: reminder.title,
+        targetType: reminder.targetType,
+        fireAtLocal: localTime,
+        repeatDaily: reminder.repeatRule == 'daily',
+        quietHoursStart: quietHoursStart,
+        quietHoursEnd: quietHoursEnd,
+      );
+      final adjustedMs = adjustedLocal.toUtc().millisecondsSinceEpoch;
+      if (adjustedMs != reminder.remindAt) {
+        final now = SyncFields.nowUtcMs();
+        await (_db.update(
+          _db.reminders,
+        )..where((t) => t.id.equals(reminder.id))).write(
+          RemindersCompanion(
+            remindAt: Value(adjustedMs),
+            updatedAt: Value(now),
+            version: Value(reminder.version + 1),
+            syncState: Value(SyncFields.upsertState(accountMode)),
+          ),
+        );
+      }
+    }
   }
 
   Future<void> softDeleteReminder({

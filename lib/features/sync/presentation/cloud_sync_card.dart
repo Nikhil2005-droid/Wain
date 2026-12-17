@@ -84,7 +84,10 @@ class CloudSyncCard extends ConsumerWidget {
               if (!isLinked)
                 FilledButton.tonalIcon(
                   key: const Key('connect_cloud_sync_button'),
-                  onPressed: (!syncState.isConfigured || profile == null)
+                  onPressed:
+                      (!syncState.isConfigured ||
+                          syncState.isSyncing ||
+                          profile == null)
                       ? null
                       : () => showDialog<void>(
                           context: context,

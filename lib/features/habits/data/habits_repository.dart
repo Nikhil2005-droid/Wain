@@ -180,59 +180,130 @@ class HabitsRepository {
     required int value,
     String status = 'completed',
     String? note,
-  }) async {
+  }) {
     final dateKey = formatDateKey(dateLocal);
-    final now = SyncFields.nowUtcMs();
+    return _db.transaction(() async {
+      final now = SyncFields.nowUtcMs();
+      final existing =
+          await (_db.select(_db.habitCheckIns)
+                ..where(
+                  (t) =>
+                      t.habitId.equals(habitId) & t.checkInDate.equals(dateKey),
+                )
+                ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)])
+                ..limit(1))
+              .getSingleOrNull();
 
-    final existing =
-        await (_db.select(_db.habitCheckIns)
-              ..where(
-                (t) =>
-                    t.habitId.equals(habitId) &
-                    t.checkInDate.equals(dateKey) &
-                    t.deletedAt.isNull(),
-              )
-              ..limit(1))
-            .getSingleOrNull();
-
-    if (existing != null) {
-      await (_db.update(
-        _db.habitCheckIns,
-      )..where((t) => t.id.equals(existing.id))).write(
-        HabitCheckInsCompanion(
-          value: Value(value),
-          status: Value(status),
-          note: Value(_cleanOptional(note)),
-          updatedAt: Value(now),
-          version: Value(existing.version + 1),
-          syncState: Value(SyncFields.upsertState(accountMode)),
-        ),
-      );
-      return (_db.select(
-        _db.habitCheckIns,
-      )..where((t) => t.id.equals(existing.id))).getSingle();
-    }
-
-    final id = _uuid.v4();
-    await _db
-        .into(_db.habitCheckIns)
-        .insert(
-          HabitCheckInsCompanion.insert(
-            id: id,
-            userId: userId,
-            habitId: habitId,
-            checkInDate: dateKey,
+      if (existing != null) {
+        await (_db.update(
+          _db.habitCheckIns,
+        )..where((t) => t.id.equals(existing.id))).write(
+          HabitCheckInsCompanion(
             value: Value(value),
             status: Value(status),
             note: Value(_cleanOptional(note)),
-            createdAt: now,
-            updatedAt: now,
+            deletedAt: const Value(null),
+            updatedAt: Value(now),
+            version: Value(existing.version + 1),
             syncState: Value(SyncFields.upsertState(accountMode)),
           ),
         );
-    return (_db.select(
-      _db.habitCheckIns,
-    )..where((t) => t.id.equals(id))).getSingle();
+        return (_db.select(
+          _db.habitCheckIns,
+        )..where((t) => t.id.equals(existing.id))).getSingle();
+      }
+
+      final id = _uuid.v4();
+      await _db
+          .into(_db.habitCheckIns)
+          .insert(
+            HabitCheckInsCompanion.insert(
+              id: id,
+              userId: userId,
+              habitId: habitId,
+              checkInDate: dateKey,
+              value: Value(value),
+              status: Value(status),
+              note: Value(_cleanOptional(note)),
+              createdAt: now,
+              updatedAt: now,
+              syncState: Value(SyncFields.upsertState(accountMode)),
+            ),
+          );
+      return (_db.select(
+        _db.habitCheckIns,
+      )..where((t) => t.id.equals(id))).getSingle();
+    });
+  }
+
+  /// Atomically increments today's completed value inside a DB transaction so
+  /// rapid `+1` taps never lose updates or insert duplicate rows.
+  Future<HabitCheckIn> incrementCheckIn({
+    required String userId,
+    required String accountMode,
+    required String habitId,
+    required DateTime dateLocal,
+    int delta = 1,
+  }) {
+    final dateKey = formatDateKey(dateLocal);
+    return _db.transaction(() async {
+      final now = SyncFields.nowUtcMs();
+      final existing =
+          await (_db.select(_db.habitCheckIns)
+                ..where(
+                  (t) =>
+                      t.habitId.equals(habitId) & t.checkInDate.equals(dateKey),
+                )
+                ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)])
+                ..limit(1))
+              .getSingleOrNull();
+
+      final currentValue =
+          (existing != null &&
+              existing.deletedAt == null &&
+              existing.status == 'completed')
+          ? existing.value
+          : 0;
+      final nextValue = (currentValue + delta).clamp(1, 10000);
+
+      if (existing != null) {
+        await (_db.update(
+          _db.habitCheckIns,
+        )..where((t) => t.id.equals(existing.id))).write(
+          HabitCheckInsCompanion(
+            value: Value(nextValue),
+            status: const Value('completed'),
+            deletedAt: const Value(null),
+            updatedAt: Value(now),
+            version: Value(existing.version + 1),
+            syncState: Value(SyncFields.upsertState(accountMode)),
+          ),
+        );
+        return (_db.select(
+          _db.habitCheckIns,
+        )..where((t) => t.id.equals(existing.id))).getSingle();
+      }
+
+      final id = _uuid.v4();
+      await _db
+          .into(_db.habitCheckIns)
+          .insert(
+            HabitCheckInsCompanion.insert(
+              id: id,
+              userId: userId,
+              habitId: habitId,
+              checkInDate: dateKey,
+              value: Value(nextValue),
+              status: const Value('completed'),
+              createdAt: now,
+              updatedAt: now,
+              syncState: Value(SyncFields.upsertState(accountMode)),
+            ),
+          );
+      return (_db.select(
+        _db.habitCheckIns,
+      )..where((t) => t.id.equals(id))).getSingle();
+    });
   }
 
   Future<void> removeCheckIn({

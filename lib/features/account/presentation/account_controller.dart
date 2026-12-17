@@ -47,6 +47,8 @@ final workspaceBackupServiceProvider = Provider<WorkspaceBackupService>((ref) {
 });
 
 class AccountController extends AsyncNotifier<AccountSessionState> {
+  Future<void> _preferenceWriteQueue = Future<void>.value();
+
   @override
   Future<AccountSessionState> build() async {
     final repo = ref.watch(accountRepositoryProvider);
@@ -121,28 +123,32 @@ class AccountController extends AsyncNotifier<AccountSessionState> {
     int? quietHoursStart,
     int? quietHoursEnd,
     bool clearQuietHours = false,
-  }) async {
-    final current = state.value?.account;
-    if (current == null) {
-      if (themeMode != null) {
-        ref.read(themeModeProvider.notifier).setThemeMode(themeMode);
+  }) {
+    final run = _preferenceWriteQueue.then((_) async {
+      final current = state.value?.account;
+      if (current == null) {
+        if (themeMode != null) {
+          ref.read(themeModeProvider.notifier).setThemeMode(themeMode);
+        }
+        return;
       }
-      return;
-    }
 
-    final updated = await ref
-        .read(accountRepositoryProvider)
-        .updatePreferences(
-          userId: current.profile.id,
-          themeMode: themeMode,
-          use24hClock: use24hClock,
-          weekStartDay: weekStartDay,
-          quietHoursStart: quietHoursStart,
-          quietHoursEnd: quietHoursEnd,
-          clearQuietHours: clearQuietHours,
-        );
-    _syncTheme(updated.preferences.themeMode);
-    state = AsyncData(AccountSessionState.ready(updated));
+      final updated = await ref
+          .read(accountRepositoryProvider)
+          .updatePreferences(
+            userId: current.profile.id,
+            themeMode: themeMode,
+            use24hClock: use24hClock,
+            weekStartDay: weekStartDay,
+            quietHoursStart: quietHoursStart,
+            quietHoursEnd: quietHoursEnd,
+            clearQuietHours: clearQuietHours,
+          );
+      _syncTheme(updated.preferences.themeMode);
+      state = AsyncData(AccountSessionState.ready(updated));
+    });
+    _preferenceWriteQueue = run.catchError((_) {});
+    return run;
   }
 
   Future<void> enablePin(String pin) async {
