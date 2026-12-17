@@ -18,6 +18,13 @@ class RemindersRepository {
   final AppDatabase _db;
   final NotificationService _notifications;
   final Uuid _uuid;
+  Future<void> _opQueue = Future<void>.value();
+
+  Future<T> _serialized<T>(Future<T> Function() action) {
+    final run = _opQueue.then((_) => action());
+    _opQueue = run.then((_) {}, onError: (_) {});
+    return run;
+  }
 
   Stream<List<Reminder>> watchReminders(String userId) {
     return (_db.select(_db.reminders)
@@ -86,102 +93,116 @@ class RemindersRepository {
     required String accountMode,
     int? quietHoursStart,
     int? quietHoursEnd,
-  }) async {
-    final nextEnabled = !reminder.isEnabled;
+  }) => _serialized(() async {
+    final fresh =
+        await (_db.select(_db.reminders)
+              ..where((t) => t.id.equals(reminder.id) & t.deletedAt.isNull()))
+            .getSingleOrNull();
+    if (fresh == null) return;
+
+    final nextEnabled = !fresh.isEnabled;
     final now = SyncFields.nowUtcMs();
     int? adjustedRemindAtMs;
 
     if (nextEnabled) {
       final localTime = DateTime.fromMillisecondsSinceEpoch(
-        reminder.remindAt,
+        fresh.remindAt,
         isUtc: true,
       ).toLocal();
       final adjustedLocal = await _notifications.scheduleReminder(
-        reminderId: reminder.id,
-        title: reminder.title,
-        targetType: reminder.targetType,
+        reminderId: fresh.id,
+        title: fresh.title,
+        targetType: fresh.targetType,
         fireAtLocal: localTime,
-        repeatDaily: reminder.repeatRule == 'daily',
+        repeatDaily: fresh.repeatRule == 'daily',
         quietHoursStart: quietHoursStart,
         quietHoursEnd: quietHoursEnd,
       );
       adjustedRemindAtMs = adjustedLocal.toUtc().millisecondsSinceEpoch;
     } else {
-      await _notifications.cancelReminder(reminder.id);
+      await _notifications.cancelReminder(fresh.id);
     }
 
-    await _db.transaction(() async {
-      final fresh = await (_db.select(
-        _db.reminders,
-      )..where((t) => t.id.equals(reminder.id))).getSingleOrNull();
-      if (fresh == null) return;
+    await (_db.update(
+      _db.reminders,
+    )..where((t) => t.id.equals(fresh.id))).write(
+      RemindersCompanion(
+        isEnabled: Value(nextEnabled),
+        remindAt: adjustedRemindAtMs != null
+            ? Value(adjustedRemindAtMs)
+            : const Value.absent(),
+        updatedAt: Value(now),
+        version: Value(fresh.version + 1),
+        syncState: Value(SyncFields.upsertState(accountMode)),
+      ),
+    );
+  });
 
-      await (_db.update(
-        _db.reminders,
-      )..where((t) => t.id.equals(reminder.id))).write(
-        RemindersCompanion(
-          isEnabled: Value(nextEnabled),
-          remindAt: adjustedRemindAtMs != null
-              ? Value(adjustedRemindAtMs)
-              : const Value.absent(),
-          updatedAt: Value(now),
-          version: Value(fresh.version + 1),
-          syncState: Value(SyncFields.upsertState(accountMode)),
-        ),
-      );
-    });
-  }
-
-  /// Re-schedules all enabled reminders so quiet-hour edits take effect immediately.
+  /// Re-schedules all enabled future/daily reminders so quiet-hour edits take effect immediately.
   Future<void> rescheduleAllEnabled({
     required String userId,
     required String accountMode,
     int? quietHoursStart,
     int? quietHoursEnd,
-  }) async {
-    final enabled =
+  }) => _serialized(() async {
+    final candidateIds =
         await (_db.select(_db.reminders)..where(
               (t) =>
                   t.userId.equals(userId) &
                   t.isEnabled.equals(true) &
                   t.deletedAt.isNull(),
             ))
+            .map((r) => r.id)
             .get();
-    for (final reminder in enabled) {
+
+    final nowMs = SyncFields.nowUtcMs();
+    for (final id in candidateIds) {
+      final fresh =
+          await (_db.select(_db.reminders)..where(
+                (t) =>
+                    t.id.equals(id) &
+                    t.isEnabled.equals(true) &
+                    t.deletedAt.isNull(),
+              ))
+              .getSingleOrNull();
+      if (fresh == null) continue;
+      // Do not reschedule past one-time reminders that already fired.
+      if (fresh.repeatRule != 'daily' && fresh.remindAt <= nowMs) continue;
+
       final localTime = DateTime.fromMillisecondsSinceEpoch(
-        reminder.remindAt,
+        fresh.remindAt,
         isUtc: true,
       ).toLocal();
       final adjustedLocal = await _notifications.scheduleReminder(
-        reminderId: reminder.id,
-        title: reminder.title,
-        targetType: reminder.targetType,
+        reminderId: fresh.id,
+        title: fresh.title,
+        targetType: fresh.targetType,
         fireAtLocal: localTime,
-        repeatDaily: reminder.repeatRule == 'daily',
+        repeatDaily: fresh.repeatRule == 'daily',
         quietHoursStart: quietHoursStart,
         quietHoursEnd: quietHoursEnd,
       );
       final adjustedMs = adjustedLocal.toUtc().millisecondsSinceEpoch;
-      if (adjustedMs != reminder.remindAt) {
-        final now = SyncFields.nowUtcMs();
+      if (adjustedMs != fresh.remindAt) {
+        final writeNow = SyncFields.nowUtcMs();
         await (_db.update(
           _db.reminders,
-        )..where((t) => t.id.equals(reminder.id))).write(
+        )..where((t) => t.id.equals(fresh.id))).write(
           RemindersCompanion(
             remindAt: Value(adjustedMs),
-            updatedAt: Value(now),
-            version: Value(reminder.version + 1),
+            updatedAt: Value(writeNow),
+            version: Value(fresh.version + 1),
             syncState: Value(SyncFields.upsertState(accountMode)),
           ),
         );
       }
     }
-  }
+  });
 
   Future<void> softDeleteReminder({
     required String reminderId,
     required String accountMode,
-  }) async {
+  }) => _serialized(() async {
     final existing = await (_db.select(
       _db.reminders,
     )..where((t) => t.id.equals(reminderId))).getSingleOrNull();
@@ -199,5 +220,5 @@ class RemindersRepository {
         syncState: Value(SyncFields.deleteState(accountMode)),
       ),
     );
-  }
+  });
 }

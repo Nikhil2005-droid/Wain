@@ -325,11 +325,15 @@ List<DailyAnalyticsBucket> _buildBuckets({
     }
 
     for (final a in activities) {
-      if (a.plannedEnd <= bStartMs || a.plannedStart >= bEndMs) continue;
-      final cs = a.plannedStart < bStartMs ? bStartMs : a.plannedStart;
-      final ce = a.plannedEnd > bEndMs ? bEndMs : a.plannedEnd;
-      final mins = ((ce - cs) / 60000).round().clamp(0, 1440);
-      planned += mins;
+      final hasPlannedOverlap =
+          a.plannedEnd > bStartMs && a.plannedStart < bEndMs;
+      var plannedBucketMins = 0;
+      if (hasPlannedOverlap) {
+        final cs = a.plannedStart < bStartMs ? bStartMs : a.plannedStart;
+        final ce = a.plannedEnd > bEndMs ? bEndMs : a.plannedEnd;
+        plannedBucketMins = ((ce - cs) / 60000).round().clamp(0, 1440);
+        planned += plannedBucketMins;
+      }
 
       if (a.status == 'completed' && !focusActivityIds.contains(a.id)) {
         if (a.actualStart != null && a.actualEnd != null) {
@@ -340,8 +344,8 @@ List<DailyAnalyticsBucket> _buildBuckets({
             final acEnd = a.actualEnd! > bEndMs ? bEndMs : a.actualEnd!;
             actual += ((acEnd - acStart) / 60000).round().clamp(0, 1440);
           }
-        } else {
-          actual += mins;
+        } else if (hasPlannedOverlap) {
+          actual += plannedBucketMins;
         }
       }
     }

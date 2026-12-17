@@ -59,7 +59,7 @@ class _FocusModeDialogState extends ConsumerState<_FocusModeDialog> {
     super.dispose();
   }
 
-  Future<void> _startSession() async {
+  Future<void> _startSession({String? taskIdOverride}) async {
     final account = ref.read(accountControllerProvider).value?.account;
     if (account == null) return;
 
@@ -80,7 +80,7 @@ class _FocusModeDialogState extends ConsumerState<_FocusModeDialog> {
           title: _titleController.text,
           mode: _mode,
           plannedSeconds: plannedSeconds,
-          taskId: _selectedTaskId,
+          taskId: taskIdOverride,
           habitId: _selectedHabitId,
         );
     _titleController.clear();
@@ -99,9 +99,15 @@ class _FocusModeDialogState extends ConsumerState<_FocusModeDialog> {
     final history =
         ref.watch(completedFocusSessionsProvider).value ??
         const <FocusSession>[];
-    final openTasks = (ref.watch(tasksStreamProvider).value ?? const <Task>[])
+    final tasksAsync = ref.watch(tasksStreamProvider);
+    final openTasks = (tasksAsync.value ?? const <Task>[])
         .where((t) => t.deletedAt == null && t.status != 'done')
         .toList();
+    final effectiveTaskId = !tasksAsync.hasValue
+        ? _selectedTaskId
+        : (openTasks.any((t) => t.id == _selectedTaskId)
+              ? _selectedTaskId
+              : null);
 
     return AlertDialog(
       title: const Row(
@@ -282,7 +288,8 @@ class _FocusModeDialogState extends ConsumerState<_FocusModeDialog> {
                     Expanded(
                       child: FilledButton.icon(
                         key: const Key('focus_start_button'),
-                        onPressed: _startSession,
+                        onPressed: () =>
+                            _startSession(taskIdOverride: effectiveTaskId),
                         icon: const Icon(Icons.play_arrow, size: 18),
                         label: const Text('Start Focus'),
                       ),

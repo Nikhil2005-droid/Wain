@@ -146,23 +146,35 @@ class SupabaseCloudSyncRemote implements CloudSyncRemote {
       const pageSize = 1000;
       final userCol = table == 'user_profiles' ? 'id' : 'user_id';
       final allRows = <Map<String, dynamic>>[];
-      var offset = 0;
+      final seenIds = <String>{};
+      var lastUpdatedAt = sinceUpdatedAtMs;
+      String? lastId;
 
       while (true) {
-        final data = await _client
-            .from(table)
-            .select()
-            .eq(userCol, userId)
-            .gt('updated_at', sinceUpdatedAtMs)
+        final baseQuery = _client.from(table).select().eq(userCol, userId);
+        final filteredQuery = lastId == null
+            ? baseQuery.gt('updated_at', lastUpdatedAt)
+            : baseQuery.or(
+                'updated_at.gt.$lastUpdatedAt,and(updated_at.eq.$lastUpdatedAt,id.gt.$lastId)',
+              );
+        final data = await filteredQuery
             .order('updated_at', ascending: true)
             .order('id', ascending: true)
-            .range(offset, offset + pageSize - 1);
+            .limit(pageSize);
         final batch = List<Map<String, dynamic>>.from(
           (data as List).map((e) => Map<String, dynamic>.from(e as Map)),
         );
-        allRows.addAll(batch);
-        if (batch.length < pageSize) break;
-        offset += pageSize;
+        if (batch.isEmpty) break;
+        for (final row in batch) {
+          final id = row['id'] as String?;
+          if (id != null && seenIds.add(id)) {
+            allRows.add(row);
+          }
+        }
+        final tail = batch.last;
+        lastUpdatedAt = (tail['updated_at'] as int?) ?? lastUpdatedAt;
+        lastId = tail['id'] as String?;
+        if (batch.length < pageSize || lastId == null) break;
       }
 
       return allRows;

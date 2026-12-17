@@ -264,7 +264,8 @@ class HabitsRepository {
               existing.status == 'completed')
           ? existing.value
           : 0;
-      final nextValue = (currentValue + delta).clamp(1, 10000);
+      final sum = currentValue + delta;
+      final nextValue = sum < 1 ? 1 : sum;
 
       if (existing != null) {
         await (_db.update(

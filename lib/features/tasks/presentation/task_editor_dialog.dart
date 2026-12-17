@@ -86,6 +86,14 @@ class _TaskEditorDialogState extends ConsumerState<_TaskEditorDialog> {
     final repo = ref.read(tasksRepositoryProvider);
     final existing = widget.existing;
 
+    final projectsAsync = ref.read(projectsStreamProvider);
+    final loadedProjects = projectsAsync.value ?? const <Project>[];
+    final effectiveProjectId =
+        !projectsAsync.hasValue ||
+            loadedProjects.any((p) => p.id == _selectedProjectId)
+        ? _selectedProjectId
+        : null;
+
     if (existing == null) {
       await repo.createTask(
         userId: account.profile.id,
@@ -95,7 +103,7 @@ class _TaskEditorDialogState extends ConsumerState<_TaskEditorDialog> {
         priority: _priority,
         dueAt: _dueDate,
         estimatedMinutes: parsedEstimate,
-        projectId: _selectedProjectId,
+        projectId: effectiveProjectId,
         tags: _tagsController.text,
       );
     } else {
@@ -109,8 +117,8 @@ class _TaskEditorDialogState extends ConsumerState<_TaskEditorDialog> {
         clearDueAt: _dueDate == null,
         estimatedMinutes: parsedEstimate,
         clearEstimatedMinutes: parsedEstimate == null,
-        projectId: _selectedProjectId,
-        clearProjectId: _selectedProjectId == null,
+        projectId: effectiveProjectId,
+        clearProjectId: effectiveProjectId == null,
         tags: _tagsController.text,
       );
     }

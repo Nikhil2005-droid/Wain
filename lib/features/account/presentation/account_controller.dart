@@ -124,10 +124,12 @@ class AccountController extends AsyncNotifier<AccountSessionState> {
     int? quietHoursEnd,
     bool clearQuietHours = false,
   }) {
+    final targetUserId = state.value?.account?.profile.id;
     final run = _preferenceWriteQueue.then((_) async {
       final current = state.value?.account;
-      if (current == null) {
-        if (themeMode != null) {
+      if (current == null ||
+          (targetUserId != null && current.profile.id != targetUserId)) {
+        if (themeMode != null && current == null) {
           ref.read(themeModeProvider.notifier).setThemeMode(themeMode);
         }
         return;
@@ -175,9 +177,13 @@ class AccountController extends AsyncNotifier<AccountSessionState> {
     return ref.read(workspaceBackupServiceProvider).exportJson();
   }
 
-  Future<void> importBackup(String rawJson) async {
-    await ref.read(workspaceBackupServiceProvider).importJson(rawJson);
-    await reloadSession();
+  Future<void> importBackup(String rawJson) {
+    final run = _preferenceWriteQueue.then((_) async {
+      await ref.read(workspaceBackupServiceProvider).importJson(rawJson);
+      await reloadSession();
+    });
+    _preferenceWriteQueue = run.catchError((_) {});
+    return run;
   }
 
   /// Reloads the active account and preferences from local Drift storage.
