@@ -3,9 +3,11 @@ class SupabaseConfig {
   const SupabaseConfig({required this.url, required this.anonKey});
 
   factory SupabaseConfig.fromEnvironment() {
+    const anonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+    const publishableKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
     return const SupabaseConfig(
       url: String.fromEnvironment('SUPABASE_URL'),
-      anonKey: String.fromEnvironment('SUPABASE_ANON_KEY'),
+      anonKey: anonKey != '' ? anonKey : publishableKey,
     );
   }
 

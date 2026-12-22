@@ -11,6 +11,8 @@ import '../../../data/local/database_provider.dart';
 import '../../account/data/pin_service.dart';
 import '../../account/presentation/account_controller.dart';
 import '../../sync/presentation/cloud_sync_card.dart';
+import '../../updates/data/app_update_repository.dart';
+import '../../updates/presentation/update_controller.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -335,6 +337,8 @@ class SettingsScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
+                const SizedBox(height: WainSpacing.md),
+                _AboutUpdatesCard(),
               ],
             ),
           ),
@@ -435,6 +439,68 @@ class SettingsScreen extends ConsumerWidget {
     return showDialog<void>(
       context: context,
       builder: (_) => const _ImportBackupDialog(),
+    );
+  }
+}
+
+class _AboutUpdatesCard extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final versionAsync = ref.watch(appVersionProvider);
+    final updateAsync = ref.watch(appUpdateResultProvider);
+    final version = versionAsync.value ?? '1.0.0';
+    final update = updateAsync.value;
+    final hasUpdate = update?.hasUpdate ?? false;
+
+    return WainCard(
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Wain v$version',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: WainSpacing.xxs),
+                Text(
+                  hasUpdate
+                      ? 'Version ${update!.release.latestVersion} is available.'
+                      : 'Up to date (checked via Supabase releases).',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: WainSpacing.sm),
+          if (hasUpdate)
+            FilledButton.tonalIcon(
+              onPressed: () =>
+                  launchUpdateDownloadUrl(update!.release.downloadUrl),
+              icon: const Icon(Icons.download_outlined, size: 16),
+              label: const Text('Update'),
+            )
+          else
+            OutlinedButton(
+              onPressed: () async {
+                ref.invalidate(appUpdateResultProvider);
+                final latest = await ref.read(appUpdateResultProvider.future);
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      latest != null && latest.hasUpdate
+                          ? 'Update v${latest.release.latestVersion} available!'
+                          : 'You are on the latest version (v$version).',
+                    ),
+                  ),
+                );
+              },
+              child: const Text('Check Updates'),
+            ),
+        ],
+      ),
     );
   }
 }

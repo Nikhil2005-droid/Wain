@@ -19,6 +19,7 @@ import '../../planner/presentation/planner_controller.dart';
 import '../../planner/presentation/schedule_block_dialog.dart';
 import '../../tasks/presentation/task_editor_dialog.dart';
 import '../../tasks/presentation/tasks_controller.dart';
+import '../../updates/presentation/update_banner.dart';
 
 class _DailyCheckInPromptDismissed extends Notifier<bool> {
   @override
@@ -148,6 +149,7 @@ class TodayScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: WainSpacing.lg),
+                  const AppUpdateBanner(),
                   if (showCheckInBanner) ...[
                     _buildDailyCheckInBanner(
                       context,
