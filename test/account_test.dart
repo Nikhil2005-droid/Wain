@@ -1,4 +1,5 @@
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart'
+    show BooleanExpressionOperators, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -135,6 +136,46 @@ void main() {
         () => targetBackup.importJson('{not valid json'),
         throwsA(isA<BackupFormatException>()),
       );
+    },
+  );
+
+  test(
+    'AccountRepository.updatePreferences recovers cleanly from duplicate preference rows',
+    () async {
+      final created = await repository.createLocalAccount(
+        displayName: 'Nikhil',
+        themeMode: ThemeMode.light,
+        use24hClock: false,
+        weekStartDay: DateTime.monday,
+      );
+
+      final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+      await db
+          .into(db.userPreferences)
+          .insert(
+            UserPreferencesCompanion.insert(
+              id: 'dup-pref-older',
+              userId: created.profile.id,
+              createdAt: now - 10000,
+              updatedAt: now - 10000,
+            ),
+          );
+
+      final updated = await repository.updatePreferences(
+        userId: created.profile.id,
+        themeMode: ThemeMode.dark,
+        use24hClock: true,
+      );
+      expect(updated.preferences.themeMode, 'dark');
+      expect(updated.preferences.use24hClock, isTrue);
+
+      final remainingActive =
+          await (db.select(db.userPreferences)..where(
+                (t) =>
+                    t.userId.equals(created.profile.id) & t.deletedAt.isNull(),
+              ))
+              .get();
+      expect(remainingActive.length, 1);
     },
   );
 }

@@ -230,4 +230,46 @@ void main() {
       expect(remote.tables['tasks']![task.id]!['title'], 'Newer cloud title');
     },
   );
+
+  test(
+    'SyncEngine.watchPendingChangeCount tracks pending edits reactively',
+    () async {
+      final remote = InMemoryCloudSyncRemote();
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final accountRepo = AccountRepository(
+        database: db,
+        pinService: PinService(InMemorySecretStore()),
+      );
+      final tasksRepo = TasksRepository(database: db);
+      final sync = SyncEngine(database: db, remote: remote);
+
+      final account = await accountRepo.createLocalAccount(
+        displayName: 'Nikhil',
+        themeMode: ThemeMode.system,
+        use24hClock: false,
+        weekStartDay: DateTime.monday,
+      );
+      final cloudUser = await remote.signUp(
+        email: 'autosync@wain.app',
+        password: 'password123',
+      );
+      await sync.linkLocalAccountToCloud(
+        localUserId: account.profile.id,
+        cloudUser: cloudUser,
+      );
+
+      expect(await sync.watchPendingChangeCount(cloudUser.id).first, 0);
+
+      await tasksRepo.createTask(
+        userId: cloudUser.id,
+        accountMode: 'cloudLinked',
+        title: 'Trigger auto-sync',
+      );
+      expect(await sync.watchPendingChangeCount(cloudUser.id).first, 1);
+
+      await sync.syncNow(userId: cloudUser.id);
+      expect(await sync.watchPendingChangeCount(cloudUser.id).first, 0);
+    },
+  );
 }

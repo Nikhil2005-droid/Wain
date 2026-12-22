@@ -71,7 +71,7 @@ class SettingsScreen extends ConsumerWidget {
                             const SizedBox(height: WainSpacing.xxs),
                             Text(
                               profile?.email ??
-                                  'No email set · Ready to link Supabase sync in M9',
+                                  'No email set · Sign in below anytime to sync across devices',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ],
@@ -131,9 +131,11 @@ class SettingsScreen extends ConsumerWidget {
                         ],
                         selected: {themeMode},
                         onSelectionChanged: (selection) {
-                          ref
-                              .read(accountControllerProvider.notifier)
-                              .updatePreferences(themeMode: selection.first);
+                          _savePreference(
+                            context,
+                            ref,
+                            themeMode: selection.first,
+                          );
                         },
                       ),
                       const SizedBox(height: WainSpacing.md),
@@ -149,9 +151,11 @@ class SettingsScreen extends ConsumerWidget {
                         ],
                         selected: {prefs?.use24hClock ?? false},
                         onSelectionChanged: (selection) {
-                          ref
-                              .read(accountControllerProvider.notifier)
-                              .updatePreferences(use24hClock: selection.first);
+                          _savePreference(
+                            context,
+                            ref,
+                            use24hClock: selection.first,
+                          );
                         },
                       ),
                       const SizedBox(height: WainSpacing.md),
@@ -177,9 +181,11 @@ class SettingsScreen extends ConsumerWidget {
                         ],
                         selected: {prefs?.weekStartDay ?? DateTime.monday},
                         onSelectionChanged: (selection) {
-                          ref
-                              .read(accountControllerProvider.notifier)
-                              .updatePreferences(weekStartDay: selection.first);
+                          _savePreference(
+                            context,
+                            ref,
+                            weekStartDay: selection.first,
+                          );
                         },
                       ),
                     ],
@@ -335,6 +341,30 @@ class SettingsScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _savePreference(
+    BuildContext context,
+    WidgetRef ref, {
+    ThemeMode? themeMode,
+    bool? use24hClock,
+    int? weekStartDay,
+  }) async {
+    try {
+      await ref
+          .read(accountControllerProvider.notifier)
+          .updatePreferences(
+            themeMode: themeMode,
+            use24hClock: use24hClock,
+            weekStartDay: weekStartDay,
+          );
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not save setting: $e')));
+      }
+    }
   }
 
   Future<void> _showEditProfileDialog(

@@ -39,8 +39,8 @@ class CloudSyncCard extends ConsumerWidget {
                     const SizedBox(height: WainSpacing.xxs),
                     Text(
                       isLinked
-                          ? 'Multi-device sync active for ${profile?.email ?? 'cloud account'}.'
-                          : 'Running in Offline-Only mode. Connect Supabase anytime to sync across devices.',
+                          ? 'Auto-sync active for ${profile?.email ?? 'cloud account'} (on changes, resume, and close).'
+                          : 'Running in Offline-Only mode. Sign in anytime to auto-sync across devices.',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],

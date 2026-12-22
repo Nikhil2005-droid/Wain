@@ -403,6 +403,49 @@ class SyncEngine {
     return total;
   }
 
+  /// Emits the live count of local pending upserts/deletes across all synced
+  /// tables so the controller can trigger debounced background auto-sync.
+  Stream<int> watchPendingChangeCount(String userId) {
+    final sql = '''
+SELECT (
+  (SELECT COUNT(*) FROM user_profiles WHERE id = ? AND sync_state IN ('pendingUpsert', 'pendingDelete')) +
+  (SELECT COUNT(*) FROM user_preferences WHERE user_id = ? AND sync_state IN ('pendingUpsert', 'pendingDelete')) +
+  (SELECT COUNT(*) FROM categories WHERE user_id = ? AND sync_state IN ('pendingUpsert', 'pendingDelete')) +
+  (SELECT COUNT(*) FROM goals WHERE user_id = ? AND sync_state IN ('pendingUpsert', 'pendingDelete')) +
+  (SELECT COUNT(*) FROM milestones WHERE user_id = ? AND sync_state IN ('pendingUpsert', 'pendingDelete')) +
+  (SELECT COUNT(*) FROM projects WHERE user_id = ? AND sync_state IN ('pendingUpsert', 'pendingDelete')) +
+  (SELECT COUNT(*) FROM tasks WHERE user_id = ? AND sync_state IN ('pendingUpsert', 'pendingDelete')) +
+  (SELECT COUNT(*) FROM scheduled_activities WHERE user_id = ? AND sync_state IN ('pendingUpsert', 'pendingDelete')) +
+  (SELECT COUNT(*) FROM habits WHERE user_id = ? AND sync_state IN ('pendingUpsert', 'pendingDelete')) +
+  (SELECT COUNT(*) FROM habit_check_ins WHERE user_id = ? AND sync_state IN ('pendingUpsert', 'pendingDelete')) +
+  (SELECT COUNT(*) FROM focus_sessions WHERE user_id = ? AND sync_state IN ('pendingUpsert', 'pendingDelete')) +
+  (SELECT COUNT(*) FROM reminders WHERE user_id = ? AND sync_state IN ('pendingUpsert', 'pendingDelete'))
+) AS cnt
+''';
+    final vars = List.generate(12, (_) => Variable.withString(userId));
+    return _db
+        .customSelect(
+          sql,
+          variables: vars,
+          readsFrom: {
+            _db.userProfiles,
+            _db.userPreferences,
+            _db.categories,
+            _db.goals,
+            _db.milestones,
+            _db.projects,
+            _db.tasks,
+            _db.scheduledActivities,
+            _db.habits,
+            _db.habitCheckIns,
+            _db.focusSessions,
+            _db.reminders,
+          },
+        )
+        .watchSingle()
+        .map((row) => row.read<int>('cnt'));
+  }
+
   Future<int?> getLastSyncedAtMs(String userId) async {
     final row = await (_db.select(
       _db.syncMetadata,

@@ -90,12 +90,29 @@ void main() {
         notificationService: NotificationService(adapter),
       );
 
+      final now = DateTime.now();
+      final futureBase = DateTime(now.year, now.month, now.day + 2, 23, 0);
+      final expectedSevenAm = DateTime(
+        futureBase.year,
+        futureBase.month,
+        futureBase.day + 1,
+        7,
+        0,
+      );
+      final expectedNineAm = DateTime(
+        futureBase.year,
+        futureBase.month,
+        futureBase.day + 1,
+        9,
+        0,
+      );
+
       var reminder = await repo.createReminder(
         userId: 'u1',
         accountMode: 'offlineOnly',
         title: 'Morning check',
         targetType: 'task',
-        remindAtLocal: DateTime(2026, 12, 17, 23, 0),
+        remindAtLocal: futureBase,
       );
 
       await repo.toggleReminder(reminder: reminder, accountMode: 'offlineOnly');
@@ -115,7 +132,7 @@ void main() {
           reminder.remindAt,
           isUtc: true,
         ).toLocal(),
-        DateTime(2026, 12, 18, 7, 0),
+        expectedSevenAm,
       );
 
       await repo.rescheduleAllEnabled(
@@ -130,7 +147,7 @@ void main() {
           reminder.remindAt,
           isUtc: true,
         ).toLocal(),
-        DateTime(2026, 12, 18, 9, 0),
+        expectedNineAm,
       );
     },
   );

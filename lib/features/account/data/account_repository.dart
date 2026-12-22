@@ -41,6 +41,7 @@ class AccountRepository {
     var prefs =
         await (_db.select(_db.userPreferences)
               ..where((t) => t.userId.equals(profile.id) & t.deletedAt.isNull())
+              ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)])
               ..limit(1))
             .getSingleOrNull();
 
@@ -187,19 +188,75 @@ class AccountRepository {
     bool clearQuietHours = false,
   }) async {
     await _db.transaction(() async {
-      final existing =
-          await (_db.select(_db.userPreferences)
-                ..where((t) => t.userId.equals(userId) & t.deletedAt.isNull()))
-              .getSingle();
-
       final profile = await (_db.select(
         _db.userProfiles,
       )..where((t) => t.id.equals(userId))).getSingle();
+
+      final activePrefs =
+          await (_db.select(_db.userPreferences)
+                ..where((t) => t.userId.equals(userId) & t.deletedAt.isNull())
+                ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)]))
+              .get();
 
       final now = _nowUtcMs();
       final nextSync = profile.accountMode == 'cloudLinked'
           ? 'pendingUpsert'
           : 'localOnly';
+      final deleteSync = profile.accountMode == 'cloudLinked'
+          ? 'pendingDelete'
+          : 'localOnly';
+
+      if (activePrefs.isEmpty) {
+        await _db
+            .into(_db.userPreferences)
+            .insert(
+              UserPreferencesCompanion.insert(
+                id: _uuid.v4(),
+                userId: userId,
+                themeMode: themeMode != null
+                    ? Value(themeModeToStorage(themeMode))
+                    : const Value.absent(),
+                use24hClock: use24hClock != null
+                    ? Value(use24hClock)
+                    : const Value.absent(),
+                weekStartDay: weekStartDay != null
+                    ? Value(weekStartDay)
+                    : const Value.absent(),
+                quietHoursStart: clearQuietHours
+                    ? const Value(null)
+                    : (quietHoursStart != null
+                          ? Value(quietHoursStart)
+                          : const Value.absent()),
+                quietHoursEnd: clearQuietHours
+                    ? const Value(null)
+                    : (quietHoursEnd != null
+                          ? Value(quietHoursEnd)
+                          : const Value.absent()),
+                createdAt: now,
+                updatedAt: now,
+                syncState: Value(nextSync),
+              ),
+            );
+        return;
+      }
+
+      final existing = activePrefs.first;
+
+      // Clean up any duplicate active preferences rows created before sync linking.
+      if (activePrefs.length > 1) {
+        for (final duplicate in activePrefs.skip(1)) {
+          await (_db.update(
+            _db.userPreferences,
+          )..where((t) => t.id.equals(duplicate.id))).write(
+            UserPreferencesCompanion(
+              deletedAt: Value(now),
+              updatedAt: Value(now),
+              version: Value(duplicate.version + 1),
+              syncState: Value(deleteSync),
+            ),
+          );
+        }
+      }
 
       await (_db.update(
         _db.userPreferences,

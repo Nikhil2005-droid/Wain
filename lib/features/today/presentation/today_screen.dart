@@ -13,11 +13,24 @@ import '../../focus/domain/focus_logic.dart';
 import '../../focus/presentation/focus_modal.dart';
 import '../../habits/domain/habit_logic.dart';
 import '../../habits/presentation/habits_controller.dart';
+import '../../notifications/presentation/reminders_controller.dart';
 import '../../planner/domain/planner_logic.dart';
 import '../../planner/presentation/planner_controller.dart';
 import '../../planner/presentation/schedule_block_dialog.dart';
 import '../../tasks/presentation/task_editor_dialog.dart';
 import '../../tasks/presentation/tasks_controller.dart';
+
+class _DailyCheckInPromptDismissed extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void dismiss() => state = true;
+}
+
+final _dailyCheckInPromptDismissedProvider =
+    NotifierProvider<_DailyCheckInPromptDismissed, bool>(
+      _DailyCheckInPromptDismissed.new,
+    );
 
 class TodayScreen extends ConsumerWidget {
   const TodayScreen({super.key});
@@ -38,6 +51,20 @@ class TodayScreen extends ConsumerWidget {
     final allActivities =
         ref.watch(allActivitiesStreamProvider).value ??
         const <ScheduledActivity>[];
+    final reminders = ref.watch(remindersStreamProvider);
+    final promptDismissed = ref.watch(_dailyCheckInPromptDismissedProvider);
+    final hasDailyCheckIn =
+        reminders.value?.any(
+          (r) =>
+              r.isEnabled &&
+              (r.targetType == 'dailyPlan' || r.targetType == 'dailyReview'),
+        ) ??
+        true;
+    final showCheckInBanner =
+        userId.isNotEmpty &&
+        reminders.hasValue &&
+        !hasDailyCheckIn &&
+        !promptDismissed;
 
     final now = DateTime.now();
     final todayBounds = localDayBoundsUtcMs(now);
@@ -121,6 +148,16 @@ class TodayScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: WainSpacing.lg),
+                  if (showCheckInBanner) ...[
+                    _buildDailyCheckInBanner(
+                      context,
+                      ref,
+                      userId: userId,
+                      accountMode: accountMode,
+                      now: now,
+                    ),
+                    const SizedBox(height: WainSpacing.md),
+                  ],
                   WainCard(
                     onTap: () => context.go(WainDestination.analytics.path),
                     child: Wrap(
@@ -435,6 +472,108 @@ class TodayScreen extends ConsumerWidget {
                   ),
               ],
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDailyCheckInBanner(
+    BuildContext context,
+    WidgetRef ref, {
+    required String userId,
+    required String accountMode,
+    required DateTime now,
+  }) {
+    final colors = context.wainColors;
+
+    Future<void> enableCheckIn({
+      required String title,
+      required String targetType,
+      required int hour,
+      required int minute,
+    }) async {
+      var fire = DateTime(now.year, now.month, now.day, hour, minute);
+      if (!fire.isAfter(now)) {
+        fire = DateTime(now.year, now.month, now.day + 1, hour, minute);
+      }
+      await ref
+          .read(remindersRepositoryProvider)
+          .createReminder(
+            userId: userId,
+            accountMode: accountMode,
+            title: title,
+            targetType: targetType,
+            remindAtLocal: fire,
+            repeatRule: 'daily',
+          );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Daily reminder set for $title.')),
+        );
+      }
+    }
+
+    return WainCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.notifications_active_outlined,
+                size: 18,
+                color: colors.accent,
+              ),
+              const SizedBox(width: WainSpacing.xs),
+              Expanded(
+                child: Text(
+                  'Stay consistent with a daily check-in',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Dismiss',
+                onPressed: () => ref
+                    .read(_dailyCheckInPromptDismissedProvider.notifier)
+                    .dismiss(),
+                icon: const Icon(Icons.close, size: 16),
+              ),
+            ],
+          ),
+          Text(
+            'Pick one gentle daily notification to plan your day or log habits.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: WainSpacing.xs),
+          Wrap(
+            spacing: WainSpacing.xs,
+            runSpacing: WainSpacing.xs,
+            children: [
+              FilledButton.tonal(
+                key: const Key('today_enable_morning_checkin'),
+                onPressed: () => enableCheckIn(
+                  title: 'Plan your day in Wain',
+                  targetType: 'dailyPlan',
+                  hour: 8,
+                  minute: 30,
+                ),
+                child: const Text('Morning 8:30 AM'),
+              ),
+              FilledButton.tonal(
+                onPressed: () => enableCheckIn(
+                  title: 'Evening check-in: log habits & wrap up',
+                  targetType: 'dailyReview',
+                  hour: 21,
+                  minute: 0,
+                ),
+                child: const Text('Evening 9:00 PM'),
+              ),
+              TextButton(
+                onPressed: () => context.push('/reminders'),
+                child: const Text('Customize'),
+              ),
+            ],
+          ),
         ],
       ),
     );

@@ -67,7 +67,10 @@ void main() {
       await tester.tap(find.byKey(const Key('onboarding_next_button')));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('onboarding_finish_button')));
+      final finishButton = find.byKey(const Key('onboarding_finish_button'));
+      await tester.ensureVisible(finishButton);
+      await tester.pumpAndSettle();
+      await tester.tap(finishButton);
       await tester.pumpAndSettle();
 
       expect(find.byType(NavigationBar), findsOneWidget);

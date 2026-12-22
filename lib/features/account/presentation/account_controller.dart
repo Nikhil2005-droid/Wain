@@ -125,29 +125,38 @@ class AccountController extends AsyncNotifier<AccountSessionState> {
     bool clearQuietHours = false,
   }) {
     final targetUserId = state.value?.account?.profile.id;
+    final previousThemeMode = ref.read(themeModeProvider);
+    if (themeMode != null) {
+      ref.read(themeModeProvider.notifier).setThemeMode(themeMode);
+    }
+
     final run = _preferenceWriteQueue.then((_) async {
       final current = state.value?.account;
       if (current == null ||
           (targetUserId != null && current.profile.id != targetUserId)) {
-        if (themeMode != null && current == null) {
-          ref.read(themeModeProvider.notifier).setThemeMode(themeMode);
-        }
         return;
       }
 
-      final updated = await ref
-          .read(accountRepositoryProvider)
-          .updatePreferences(
-            userId: current.profile.id,
-            themeMode: themeMode,
-            use24hClock: use24hClock,
-            weekStartDay: weekStartDay,
-            quietHoursStart: quietHoursStart,
-            quietHoursEnd: quietHoursEnd,
-            clearQuietHours: clearQuietHours,
-          );
-      _syncTheme(updated.preferences.themeMode);
-      state = AsyncData(AccountSessionState.ready(updated));
+      try {
+        final updated = await ref
+            .read(accountRepositoryProvider)
+            .updatePreferences(
+              userId: current.profile.id,
+              themeMode: themeMode,
+              use24hClock: use24hClock,
+              weekStartDay: weekStartDay,
+              quietHoursStart: quietHoursStart,
+              quietHoursEnd: quietHoursEnd,
+              clearQuietHours: clearQuietHours,
+            );
+        _syncTheme(updated.preferences.themeMode);
+        state = AsyncData(AccountSessionState.ready(updated));
+      } catch (_) {
+        if (themeMode != null) {
+          ref.read(themeModeProvider.notifier).setThemeMode(previousThemeMode);
+        }
+        rethrow;
+      }
     });
     _preferenceWriteQueue = run.catchError((_) {});
     return run;

@@ -1,4 +1,7 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/local/database_provider.dart';
@@ -6,6 +9,9 @@ import '../../../data/remote/cloud_sync_remote.dart';
 import '../../../data/remote/supabase_config.dart';
 import '../../account/presentation/account_controller.dart';
 import '../data/sync_engine.dart';
+
+/// Controls whether debounced, lifecycle, and connectivity auto-sync runs.
+final autoSyncEnabledProvider = Provider<bool>((ref) => true);
 
 final supabaseConfigProvider = Provider<SupabaseConfig>((ref) {
   return SupabaseConfig.fromEnvironment();
@@ -75,25 +81,103 @@ const Object _sentinel = Object();
 
 class SyncController extends Notifier<SyncStatusState> {
   bool _operationInFlight = false;
+  Timer? _debounceTimer;
+  StreamSubscription<int>? _pendingSub;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
+  bool _wasOffline = false;
+
+  void _cancelListeners() {
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
+    _pendingSub?.cancel();
+    _pendingSub = null;
+    _connectivitySub?.cancel();
+    _connectivitySub = null;
+  }
 
   @override
   SyncStatusState build() {
     final remote = ref.watch(cloudSyncRemoteProvider);
     final userId = ref.watch(activeUserIdProvider);
+    final autoSync = ref.watch(autoSyncEnabledProvider);
     final linked = ref.watch(
       accountControllerProvider.select(
         (s) => s.value?.account?.profile.accountMode == 'cloudLinked',
       ),
     );
 
+    _cancelListeners();
+    ref.onDispose(_cancelListeners);
+
     if (userId != null && linked) {
       Future.microtask(() => refreshStatus(userId: userId));
+
+      if (autoSync && remote.isConfigured) {
+        final engine = ref.read(syncEngineProvider);
+        _pendingSub = engine.watchPendingChangeCount(userId).listen((count) {
+          if (state.pendingCount != count) {
+            state = state.copyWith(pendingCount: count);
+          }
+          if (count > 0 && !_operationInFlight) {
+            _scheduleDebouncedSync();
+          }
+        }, onError: (_) {});
+
+        try {
+          _connectivitySub = Connectivity().onConnectivityChanged.listen((
+            results,
+          ) {
+            final offline = results.every((r) => r == ConnectivityResult.none);
+            if (offline) {
+              _wasOffline = true;
+            } else if (_wasOffline) {
+              _wasOffline = false;
+              unawaited(syncNow(silent: true));
+            }
+          }, onError: (_) {});
+        } catch (_) {
+          // Connectivity plugin may be unavailable in headless/test hosts.
+        }
+      }
     }
 
     return SyncStatusState(
       isConfigured: remote.isConfigured,
       isCloudLinked: linked,
     );
+  }
+
+  void _scheduleDebouncedSync() {
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(const Duration(seconds: 3), () {
+      if (state.isCloudLinked && state.isConfigured && !_operationInFlight) {
+        unawaited(syncNow(silent: true));
+      }
+    });
+  }
+
+  /// Called by `WainApp`'s `AppLifecycleListener` for automatic resume/close sync.
+  void onAppLifecycleChanged(AppLifecycleState lifecycleState) {
+    if (!ref.read(autoSyncEnabledProvider) ||
+        !state.isCloudLinked ||
+        !state.isConfigured) {
+      return;
+    }
+
+    switch (lifecycleState) {
+      case AppLifecycleState.resumed:
+        unawaited(syncNow(silent: true));
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        _debounceTimer?.cancel();
+        _debounceTimer = null;
+        if (state.pendingCount > 0 || !_operationInFlight) {
+          unawaited(syncNow(silent: true));
+        }
+      case AppLifecycleState.hidden:
+        break;
+    }
   }
 
   Future<void> refreshStatus({String? userId}) async {
@@ -154,7 +238,76 @@ class SyncController extends Notifier<SyncStatusState> {
     }
   }
 
-  Future<void> syncNow() async {
+  /// Authenticates during first-launch onboarding, pulls any existing cloud
+  /// workspace first, and creates a cloud-linked profile only if none exists.
+  Future<void> signInAndInitializeFromOnboarding({
+    required String email,
+    required String password,
+    required bool isSignUp,
+    required String displayName,
+    required ThemeMode themeMode,
+    required bool use24hClock,
+    required int weekStartDay,
+  }) async {
+    if (_operationInFlight || state.isSyncing) return;
+
+    _operationInFlight = true;
+    final remote = ref.read(cloudSyncRemoteProvider);
+    final engine = ref.read(syncEngineProvider);
+    state = state.copyWith(isSyncing: true, lastError: null);
+
+    try {
+      final cloudUser = isSignUp
+          ? await remote.signUp(email: email, password: password)
+          : await remote.signIn(email: email, password: password);
+
+      // Pull any existing cloud workspace before creating a new local profile.
+      await engine.syncNow(userId: cloudUser.id);
+      final accountRepo = ref.read(accountRepositoryProvider);
+      final existing = await accountRepo.loadActiveAccount();
+
+      if (existing == null) {
+        final fallbackName = displayName.trim().isNotEmpty
+            ? displayName.trim()
+            : (cloudUser.email?.split('@').first ?? 'Wain User');
+        final created = await accountRepo.createLocalAccount(
+          displayName: fallbackName,
+          email: cloudUser.email ?? email,
+          themeMode: themeMode,
+          use24hClock: use24hClock,
+          weekStartDay: weekStartDay,
+        );
+        await engine.linkLocalAccountToCloud(
+          localUserId: created.profile.id,
+          cloudUser: cloudUser,
+        );
+      }
+
+      final pending = await engine.countPendingChanges(cloudUser.id);
+      final lastSynced = await engine.getLastSyncedAtMs(cloudUser.id);
+      await ref.read(accountControllerProvider.notifier).reloadSession();
+      state = SyncStatusState(
+        isConfigured: remote.isConfigured,
+        isCloudLinked: true,
+        isSyncing: false,
+        pendingCount: pending,
+        lastSyncedAtUtcMs: lastSynced,
+      );
+    } on CloudSyncException catch (e) {
+      state = state.copyWith(isSyncing: false, lastError: e.message);
+      rethrow;
+    } catch (e) {
+      state = state.copyWith(isSyncing: false, lastError: '$e');
+      rethrow;
+    } finally {
+      _operationInFlight = false;
+      if (state.isSyncing) {
+        state = state.copyWith(isSyncing: false);
+      }
+    }
+  }
+
+  Future<void> syncNow({bool silent = false}) async {
     final uid = ref.read(activeUserIdProvider);
     if (uid == null ||
         !state.isCloudLinked ||
@@ -163,9 +316,13 @@ class SyncController extends Notifier<SyncStatusState> {
       return;
     }
 
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
     _operationInFlight = true;
     final engine = ref.read(syncEngineProvider);
-    state = state.copyWith(isSyncing: true, lastError: null);
+    if (!silent) {
+      state = state.copyWith(isSyncing: true, lastError: null);
+    }
 
     try {
       final result = await engine.syncNow(userId: uid);
@@ -201,6 +358,7 @@ class SyncController extends Notifier<SyncStatusState> {
     final uid = ref.read(activeUserIdProvider);
     if (uid == null || _operationInFlight || state.isSyncing) return;
 
+    _cancelListeners();
     _operationInFlight = true;
     state = state.copyWith(isSyncing: true, lastError: null);
 
