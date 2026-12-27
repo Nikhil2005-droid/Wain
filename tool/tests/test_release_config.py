@@ -28,7 +28,7 @@ class ReleaseConfigurationTests(unittest.TestCase):
             "SUPABASE_URL": "https://test.supabase.co",
             "SUPABASE_ANON_KEY": "sb_publishable_test",
             "ANDROID_KEYSTORE_BASE64": base64.b64encode(b"test-keystore").decode(),
-            "ANDROID_STORE_PASSWORD": "password with spaces",
+            "ANDROID_STORE_PASSWORD": " password with spaces ",
             "ANDROID_KEY_ALIAS": "upload",
             "ANDROID_KEY_PASSWORD": "password\\with\\slashes",
             "RUNNER_TEMP": self.temp.name,
@@ -44,6 +44,7 @@ class ReleaseConfigurationTests(unittest.TestCase):
         self.assertEqual(json.loads(Path(".env.json").read_text())["SUPABASE_URL"], self.env["SUPABASE_URL"])
         properties = Path("android/key.properties").read_text()
         self.assertIn(r"password\ with\ spaces", properties)
+        self.assertIn("storePassword=" + r"\ password\ with\ spaces\ " + "\n", properties)
         self.assertIn(r"password\\with\\slashes", properties)
         self.assertIn("auto_update: false", Path("shorebird.yaml").read_text())
 

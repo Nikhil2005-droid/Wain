@@ -9,8 +9,10 @@ from urllib.parse import urlparse
 import uuid
 
 
-def required(name):
-    value = os.environ.get(name, "").strip()
+def required(name, trim=True):
+    value = os.environ.get(name, "")
+    if trim:
+        value = value.strip()
     if not value:
         raise ValueError(f"Missing {name}")
     return value
@@ -45,9 +47,9 @@ def prepare():
     if patch and patch != version:
         raise ValueError("Patch version must match pubspec.yaml exactly")
     secrets = {
-        "storePassword": required("ANDROID_STORE_PASSWORD"),
-        "keyAlias": required("ANDROID_KEY_ALIAS"),
-        "keyPassword": required("ANDROID_KEY_PASSWORD"),
+        "storePassword": required("ANDROID_STORE_PASSWORD", trim=False),
+        "keyAlias": required("ANDROID_KEY_ALIAS", trim=False),
+        "keyPassword": required("ANDROID_KEY_PASSWORD", trim=False),
     }
     keystore_bytes = base64.b64decode(required("ANDROID_KEYSTORE_BASE64"), validate=True)
     keystore = Path(required("RUNNER_TEMP")) / "wain-release.jks"

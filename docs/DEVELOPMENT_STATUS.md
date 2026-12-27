@@ -31,10 +31,16 @@ The baseline before changes passed **38 Flutter tests** and `flutter analyze` re
 | Python release configuration suite | **3 tests passed** |
 | Live backend verification | Auth settings, all 12 private-table anonymous reads and public release metadata passed |
 | Workflow configuration | All three workflows and the composite action parsed successfully; pubspec and Shorebird YAML parsed |
+| Web production build with local Supabase configuration | **Passed**, including the Wasm dry run; output is `build/web` |
+| Clean-runner GitHub CI | **Passed** for the application commit `341e990`: [run 52110979990](https://github.com/Nikhil2005-droid/Wain/actions/runs/52110979990) |
 | Local Android release APK | Attempted, stalled in Gradle/JAR class loading and stopped; no fresh APK verified |
 | Signed iOS and actual Shorebird delivery | Not verified; account/platform prerequisites remain |
 
 The native build stall is a verification blocker, not evidence of a successful APK build. Old APKs in `build/` are not artifacts from this change. GitHub's actual release/patch runs and repository secret configuration have not been verified.
+
+CI also builds an ordinary Android test APK on a clean Ubuntu runner and uploads `wain-android-test`. It includes Supabase only when the repository's Supabase secrets are configured; fork checks compile offline. This test artifact is debug-signed and cannot receive Shorebird patches. A successful remote run must be observed before treating it as a verified APK.
+
+The Supabase-configured web build is served on http://127.0.0.1:8080 during this work session. The index, application JavaScript, SQLite WASM and Drift worker all returned HTTP 200 with appropriate content types. This is an HTTP/assets smoke test, not an automated browser execution test. To restart it later, use the server command in [RELEASE_SETUP.md](RELEASE_SETUP.md).
 
 ## Changes made in this readiness pass
 

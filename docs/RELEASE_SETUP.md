@@ -31,6 +31,10 @@ Build preparation writes `.env.json`, `android/key.properties` and a runner-loca
 
 ## First patchable Android APK
 
+Merge the reviewed `codex/backend-release-readiness` changes into `main` before activating this release/patch setup.
+
+For an ordinary functional test before registration, **CI → build-android** produces the `wain-android-test` artifact after a successful run. It uses debug signing and includes Supabase only if the repository's Supabase secrets are configured. It is separate from the signed, patchable release described below.
+
 1. Run the checks in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 2. Choose an unused `major.minor.patch+build` version in `pubspec.yaml`; Shorebird permits each version only once per platform.
 3. Commit/push the changes and a tag matching the version, e.g. `v1.0.0` for `1.0.0+1`. Increment the version if that tag/release already exists.
@@ -64,3 +68,5 @@ flutter run --dart-define-from-file=.env.json
 ```
 
 Email confirmation is enabled: confirm the signup email, then sign in. The health script verifies reachability and no anonymous private rows at the time of the check. Test with two confirmed identities to establish authenticated account isolation and real cross-device behavior. Use test workspaces you control.
+
+The verified local web output can be served for acceptance testing with `python -m http.server 8080 --bind 127.0.0.1 --directory build/web`, then opened at http://127.0.0.1:8080. Use a local HTTP server rather than opening `index.html` directly so SQLite workers and assets load correctly.
