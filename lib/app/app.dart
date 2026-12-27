@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/sync/presentation/sync_controller.dart';
+import '../features/updates/data/shorebird_patch_service.dart';
 import 'router/app_router.dart';
 import 'theme/theme_controller.dart';
 import 'theme/wain_theme.dart';
@@ -20,9 +23,15 @@ class _WainAppState extends ConsumerState<WainApp> {
   @override
   void initState() {
     super.initState();
+    unawaited(ref.read(shorebirdPatchServiceProvider).checkAndDownload());
     _lifecycleListener = AppLifecycleListener(
       onStateChange: (state) {
         if (mounted) {
+          if (state == AppLifecycleState.resumed) {
+            unawaited(
+              ref.read(shorebirdPatchServiceProvider).checkAndDownload(),
+            );
+          }
           ref
               .read(syncControllerProvider.notifier)
               .onAppLifecycleChanged(state);
@@ -39,6 +48,9 @@ class _WainAppState extends ConsumerState<WainApp> {
 
   @override
   Widget build(BuildContext context) {
+    // Keep synchronization active without rebuilding MaterialApp on every
+    // pending-count/status change while account-scoped streams are switching.
+    ref.listen(syncControllerProvider, (previous, next) {});
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
 

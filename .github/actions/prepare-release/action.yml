@@ -1,0 +1,7 @@
+name: Prepare Wain release
+description: Validate configuration and prepare Supabase, Shorebird and Android signing inputs
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: python3 .github/scripts/prepare_release.py

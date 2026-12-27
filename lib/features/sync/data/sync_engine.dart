@@ -525,6 +525,11 @@ SELECT (
   /// Pulls remote changes with conflict resolution, then pushes newer pending
   /// local changes so stale local edits never clobber newer cloud rows.
   Future<SyncRunResult> syncNow({required String userId}) async {
+    if (_remote.currentUser?.id != userId) {
+      throw const CloudSyncException(
+        'Sign in to the cloud account linked to this workspace before syncing.',
+      );
+    }
     final pulled = await _pullRemote(userId);
     final pushed = await _pushPending(userId);
     final now = SyncFields.nowUtcMs();
@@ -546,7 +551,14 @@ SELECT (
       final payloadRows = <Map<String, dynamic>>[];
       final versions = <({String id, int version})>[];
       for (final json in pending) {
-        payloadRows.add(driftJsonToRemoteRow(json));
+        final payload = driftJsonToRemoteRow(json);
+        if (adapter.remoteTable == 'user_profiles') {
+          // The PIN digest lives only in this device's secure store. Sending
+          // its enabled flag would lock other devices without a usable PIN.
+          payload['pin_enabled'] = false;
+          payload['account_mode'] = 'cloudLinked';
+        }
+        payloadRows.add(payload);
         versions.add((
           id: json['id'] as String,
           version: (json['version'] as int?) ?? 1,
@@ -630,8 +642,13 @@ SELECT (
           }
 
           final localJson = await adapter.fetchByIdJson(id);
+          final incoming = remoteRowToDriftJson(remoteRow);
+          if (adapter.remoteTable == 'user_profiles') {
+            incoming['pinEnabled'] = localJson?['pinEnabled'] ?? false;
+            incoming['accountMode'] = 'cloudLinked';
+          }
           if (localJson == null) {
-            await adapter.upsertFromJson(remoteRowToDriftJson(remoteRow));
+            await adapter.upsertFromJson(incoming);
             pulledTotal++;
             continue;
           }
@@ -650,7 +667,7 @@ SELECT (
           );
 
           if (winner == ConflictWinner.remote) {
-            await adapter.upsertFromJson(remoteRowToDriftJson(remoteRow));
+            await adapter.upsertFromJson(incoming);
             pulledTotal++;
           }
         }

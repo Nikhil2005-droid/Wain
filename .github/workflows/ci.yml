@@ -1,8 +1,9 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'codex/**']
   pull_request:
     branches: [main]
 
@@ -19,7 +20,7 @@ jobs:
           cache: true
 
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Check formatting
         run: dart format --output=none --set-exit-if-changed lib test
@@ -29,3 +30,9 @@ jobs:
 
       - name: Run tests
         run: flutter test
+
+      - name: Build web (offline configuration)
+        run: flutter build web --release --no-pub
+
+      - name: Validate release tooling
+        run: python3 -m unittest discover -s tool/tests -p 'test_*.py'

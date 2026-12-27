@@ -49,6 +49,7 @@ dependencies:
   flutter_timezone: ^5.1.1
   package_info_plus: ^10.2.2
   url_launcher: ^6.3.2
+  shorebird_code_push: ^2.0.7
 
 dev_dependencies:
   flutter_test:
@@ -73,6 +74,8 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  assets:
+    - shorebird.yaml
 
   # To add assets to your application, add an assets section, like this:
   # assets:

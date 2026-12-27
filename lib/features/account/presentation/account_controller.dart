@@ -197,6 +197,7 @@ class AccountController extends AsyncNotifier<AccountSessionState> {
 
   /// Reloads the active account and preferences from local Drift storage.
   Future<void> reloadSession() async {
+    final wasLocked = state.value?.status == AccountGateStatus.locked;
     final reloaded = await ref
         .read(accountRepositoryProvider)
         .loadActiveAccount();
@@ -205,7 +206,11 @@ class AccountController extends AsyncNotifier<AccountSessionState> {
       return;
     }
     _syncTheme(reloaded.preferences.themeMode);
-    state = AsyncData(AccountSessionState.ready(reloaded));
+    state = AsyncData(
+      wasLocked && reloaded.profile.pinEnabled
+          ? AccountSessionState.locked(reloaded)
+          : AccountSessionState.ready(reloaded),
+    );
   }
 
   void _syncTheme(String storageThemeMode) {

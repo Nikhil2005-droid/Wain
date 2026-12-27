@@ -7,28 +7,37 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.0.1)'
+        description: 'Existing tag matching pubspec.yaml (e.g. v1.0.0)'
         required: true
         type: string
 
 permissions:
   contents: write
 
+concurrency:
+  group: shorebird-android
+  cancel-in-progress: false
+
 jobs:
   build-android:
     runs-on: ubuntu-latest
+    env:
+      SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+      SHOREBIRD_APP_ID: ${{ vars.SHOREBIRD_APP_ID }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
 
-      - name: Verify required Supabase secrets
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-        run: |
-          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
-            echo "::error::Missing SUPABASE_URL or SUPABASE_ANON_KEY in GitHub Repository Secrets."
-            exit 1
-          fi
+      - uses: ./.github/actions/prepare-release
 
       - uses: actions/setup-java@v4
         with:
@@ -42,26 +51,33 @@ jobs:
           cache: true
 
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
+
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: Analyze
+        run: flutter analyze
 
       - name: Run tests
         run: flutter test
 
-      - name: Build release APK with Supabase config
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-        run: |
-          flutter build apk --release \
-            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
-            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+      - uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+
+      - name: Build patchable release APK
+        uses: shorebirdtech/shorebird-release@v1
+        with:
+          platform: android
+          flutter-version: '3.38.5'
+          args: --artifact=apk -- --dart-define-from-file=.env.json
 
       - name: Prepare versioned APK
         id: meta
         run: |
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          cp build/app/outputs/flutter-apk/app-release.apk "wain-${TAG}.apk"
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          cp build/app/outputs/apk/release/app-release.apk "wain-${RELEASE_TAG}.apk"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

@@ -82,6 +82,7 @@ const Object _sentinel = Object();
 class SyncController extends Notifier<SyncStatusState> {
   bool _operationInFlight = false;
   Timer? _debounceTimer;
+  Timer? _pollTimer;
   StreamSubscription<int>? _pendingSub;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
   bool _wasOffline = false;
@@ -89,6 +90,8 @@ class SyncController extends Notifier<SyncStatusState> {
   void _cancelListeners() {
     _debounceTimer?.cancel();
     _debounceTimer = null;
+    _pollTimer?.cancel();
+    _pollTimer = null;
     _pendingSub?.cancel();
     _pendingSub = null;
     _connectivitySub?.cancel();
@@ -113,6 +116,12 @@ class SyncController extends Notifier<SyncStatusState> {
       Future.microtask(() => refreshStatus(userId: userId));
 
       if (autoSync && remote.isConfigured) {
+        // Pull even when this device has no local edits, and retry transient
+        // failures without requiring a connectivity change or an app restart.
+        Future.microtask(() => syncNow(silent: true));
+        _pollTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+          unawaited(syncNow(silent: true));
+        });
         final engine = ref.read(syncEngineProvider);
         _pendingSub = engine.watchPendingChangeCount(userId).listen((count) {
           if (state.pendingCount != count) {
@@ -225,9 +234,13 @@ class SyncController extends Notifier<SyncStatusState> {
         lastSyncedAtUtcMs: result.syncedAtUtcMs,
       );
     } on CloudSyncException catch (e) {
+      // Linking commits the local ownership migration before attempting the
+      // network. Reflect that migration even if the initial sync is offline.
+      await ref.read(accountControllerProvider.notifier).reloadSession();
       state = state.copyWith(isSyncing: false, lastError: e.message);
       rethrow;
     } catch (e) {
+      await ref.read(accountControllerProvider.notifier).reloadSession();
       state = state.copyWith(isSyncing: false, lastError: '$e');
       rethrow;
     } finally {

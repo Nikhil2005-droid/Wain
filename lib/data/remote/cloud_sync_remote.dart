@@ -152,7 +152,9 @@ class SupabaseCloudSyncRemote implements CloudSyncRemote {
       while (true) {
         final baseQuery = _client.from(table).select().eq(userCol, userId);
         final filteredQuery = lastId == null
-            ? baseQuery.gt('updated_at', lastUpdatedAt)
+            // Replay the boundary timestamp: another device may commit a row
+            // with the same millisecond after the previous pull completed.
+            ? baseQuery.gte('updated_at', lastUpdatedAt)
             : baseQuery.or(
                 'updated_at.gt.$lastUpdatedAt,and(updated_at.eq.$lastUpdatedAt,id.gt.$lastId)',
               );
@@ -266,7 +268,7 @@ class InMemoryCloudSyncRemote implements CloudSyncRemote {
             .where(
               (row) =>
                   row[userCol] == userId &&
-                  (row['updated_at'] as int) > sinceUpdatedAtMs,
+                  (row['updated_at'] as int) >= sinceUpdatedAtMs,
             )
             .map((row) => Map<String, dynamic>.from(row))
             .toList()

@@ -1,0 +1,7 @@
+# Set the real ID from `shorebird init` before a local Shorebird release.
+# GitHub workflows inject the SHOREBIRD_APP_ID repository variable.
+# Unset deliberately: this checkout has not been registered to an account.
+app_id: null
+
+# Wain checks asynchronously at startup/resume through ShorebirdPatchService.
+auto_update: false
